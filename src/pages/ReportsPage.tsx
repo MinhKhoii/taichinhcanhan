@@ -123,7 +123,7 @@ export const ReportsPage: React.FC = () => {
     [filteredTransactions]
   );
   const totalSavingsAll = totalIncomeAll - totalExpenseAll;
-  const overallSavingsRate = totalIncomeAll > 0 ? Math.round((totalSavingsAll / totalIncomeAll) * 100) : 0;
+  const overallSavingsRate = totalIncomeAll > 0 ? Math.max(0, Math.round((totalSavingsAll / totalIncomeAll) * 100)) : 0;
 
   // 2. Monthly Comparison Data (Dynamic 6 or 12 months ending at selected month when in month mode)
   const monthlyComparisonData = useMemo(() => {
@@ -518,25 +518,25 @@ export const ReportsPage: React.FC = () => {
             <div className="flex items-center space-x-2">
               <h3
                 className={`text-lg font-black tracking-tight ${
-                  overallSavingsRate < 0 ? 'text-rose-600' : 'text-blue-600'
+                  totalSavingsAll < 0 ? 'text-rose-600' : 'text-blue-600'
                 }`}
               >
-                {overallSavingsRate.toLocaleString('vi-VN')}%
+                {overallSavingsRate}%
               </h3>
               <span
                 className={`text-3xs px-2 py-0.5 rounded-full font-bold ${
                   overallSavingsRate >= 20
                     ? 'bg-emerald-100 text-emerald-700'
-                    : overallSavingsRate < 0
+                    : totalSavingsAll < 0
                     ? 'bg-rose-100 text-rose-700'
                     : 'bg-amber-100 text-amber-700'
                 }`}
               >
-                {overallSavingsRate >= 20 ? 'Chuẩn' : overallSavingsRate < 0 ? 'Chi > Thu' : 'Cần tăng'}
+                {overallSavingsRate >= 20 ? 'Chuẩn' : totalSavingsAll < 0 ? 'Chi > Thu' : 'Cần tăng'}
               </span>
             </div>
             <p className="text-3xs text-slate-400 mt-0.5">
-              Chuẩn tài chính: ≥ 20%
+              {totalSavingsAll < 0 ? 'Chưa có thặng dư trong kỳ' : 'Chuẩn tài chính: ≥ 20%'}
             </p>
           </div>
         </div>

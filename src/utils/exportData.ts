@@ -190,7 +190,7 @@ export function exportComprehensiveReportToExcel(
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([month, v]) => {
       const savings = v.income - v.expense;
-      const rate = v.income > 0 ? `${Math.round((savings / v.income) * 100)}%` : '0%';
+      const rate = v.income > 0 ? `${Math.max(0, Math.round((savings / v.income) * 100))}%` : '0%';
       const [y, m] = month.split('-');
       return {
         Tháng: `${m}/${y}`,
@@ -232,7 +232,7 @@ export function exportMonthlyReportToExcel(params: {
       .filter((t) => t.type === 'transfer' && (t.transferFee || 0) > 0)
       .reduce((s, t) => s + (t.transferFee || 0), 0);
   const savings = income - expense;
-  const savingRate = income > 0 ? Math.round((savings / income) * 100) : 0;
+  const savingRate = income > 0 ? Math.max(0, Math.round((savings / income) * 100)) : 0;
 
   const workbook = XLSX.utils.book_new();
 

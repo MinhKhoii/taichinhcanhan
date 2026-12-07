@@ -130,7 +130,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
     const current = calcTotals(monthTxs);
     const prev = calcTotals(prevTxs);
     const savingRate =
-      current.income > 0 ? Math.round((current.savings / current.income) * 100) : 0;
+      current.income > 0 ? Math.max(0, Math.round((current.savings / current.income) * 100)) : 0;
 
     const expenseDeltaPct =
       prev.expense > 0 ? ((current.expense - prev.expense) / prev.expense) * 100 : null;
