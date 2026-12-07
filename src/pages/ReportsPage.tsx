@@ -16,6 +16,9 @@ import {
   CheckCircle2,
   Coins,
   Layers,
+  Printer,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   BarChart,
@@ -33,10 +36,15 @@ import {
   Line,
 } from 'recharts';
 import { formatVND, formatCompactVND, formatDateVN } from '../utils/formatters';
-import { exportComprehensiveReportToExcel, exportTransactionsToCSV } from '../utils/exportData';
+import {
+  exportComprehensiveReportToExcel,
+  exportMonthlyReportToExcel,
+  exportTransactionsToCSV,
+} from '../utils/exportData';
 import { DynamicIcon } from '../components/common/DynamicIcon';
-import { format, parseISO, subMonths } from 'date-fns';
+import { format, parse, subMonths, addMonths } from 'date-fns';
 import { MonthlyWrappedModal } from '../components/modals/MonthlyWrappedModal';
+import { MonthlyReportPrintModal } from '../components/modals/MonthlyReportPrintModal';
 
 type ReportTab = 'overview' | 'income' | 'categories' | 'month_comparison' | 'top_expenses';
 
@@ -50,12 +58,44 @@ export const ReportsPage: React.FC = () => {
     debts,
   } = useFinancial();
 
+  const currentMonthStr = format(new Date(), 'yyyy-MM');
   const [activeReportTab, setActiveReportTab] = useState<ReportTab>('overview');
   const [timeRangeMonths, setTimeRangeMonths] = useState<number>(6);
+  const [periodMode, setPeriodMode] = useState<'month' | 'all'>('month');
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [isWrappedOpen, setIsWrappedOpen] = useState(false);
+  const [printTargetMonth, setPrintTargetMonth] = useState<string | null>(null);
 
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+
+  // All available months from transactions + budgets + current month (descending)
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>([currentMonthStr]);
+    transactions.forEach((t) => {
+      if (t.date && t.date.length >= 7) set.add(t.date.slice(0, 7));
+    });
+    budgets.forEach((b) => {
+      if (b.month && b.month.length >= 7) set.add(b.month.slice(0, 7));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [transactions, budgets, currentMonthStr]);
+
+  const selectedMonthDate = useMemo(() => {
+    const parsed = parse(selectedMonth, 'yyyy-MM', new Date());
+    return isNaN(parsed.getTime()) ? new Date() : parsed;
+  }, [selectedMonth]);
+
+  const selectedMonthDisplay = format(selectedMonthDate, 'MM/yyyy');
+  const periodLabel = periodMode === 'month' ? `Tháng ${selectedMonthDisplay}` : 'Toàn bộ lịch sử';
+
+  // Filtered transactions for selected period
+  const filteredTransactions = useMemo(() => {
+    if (periodMode === 'month') {
+      return transactions.filter((t) => t.date.startsWith(selectedMonth));
+    }
+    return transactions;
+  }, [transactions, periodMode, selectedMonth]);
 
   // 1. Total Financial Health Metrics
   const totalWalletBalances = useMemo(
@@ -73,25 +113,25 @@ export const ReportsPage: React.FC = () => {
   const totalTrueNetWorth = totalWalletBalances + totalLendRemaining - totalBorrowRemaining;
 
   const totalIncomeAll = useMemo(
-    () => transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0),
-    [transactions]
+    () => filteredTransactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0),
+    [filteredTransactions]
   );
   const totalExpenseAll = useMemo(
     () =>
-      transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0) +
-      transactions.filter((t) => t.type === 'transfer' && (t.transferFee || 0) > 0).reduce((s, t) => s + (t.transferFee || 0), 0),
-    [transactions]
+      filteredTransactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0) +
+      filteredTransactions.filter((t) => t.type === 'transfer' && (t.transferFee || 0) > 0).reduce((s, t) => s + (t.transferFee || 0), 0),
+    [filteredTransactions]
   );
   const totalSavingsAll = totalIncomeAll - totalExpenseAll;
   const overallSavingsRate = totalIncomeAll > 0 ? Math.round((totalSavingsAll / totalIncomeAll) * 100) : 0;
 
-  // 2. Monthly Comparison Data (Dynamic 6 or 12 months)
+  // 2. Monthly Comparison Data (Dynamic 6 or 12 months ending at selected month when in month mode)
   const monthlyComparisonData = useMemo(() => {
     const monthsMap: Record<string, { month: string; display: string; income: number; expense: number; savings: number }> = {};
-    const today = new Date();
+    const anchorDate = periodMode === 'month' ? selectedMonthDate : new Date();
 
     for (let i = timeRangeMonths - 1; i >= 0; i--) {
-      const d = subMonths(today, i);
+      const d = subMonths(anchorDate, i);
       const key = format(d, 'yyyy-MM');
       monthsMap[key] = {
         month: key,
@@ -120,7 +160,7 @@ export const ReportsPage: React.FC = () => {
     });
 
     return Object.values(monthsMap);
-  }, [transactions, timeRangeMonths]);
+  }, [transactions, timeRangeMonths, periodMode, selectedMonthDate]);
 
   // 3. Month-over-Month Comparison with growth rates
   const momComparisonList = useMemo(() => {
@@ -137,10 +177,10 @@ export const ReportsPage: React.FC = () => {
     });
   }, [monthlyComparisonData]);
 
-  // 4. Category Expenses Breakdown
+  // 4. Category Expenses Breakdown (based on selected period)
   const categoryExpenses = useMemo(() => {
     const expenseMap: Record<string, number> = {};
-    transactions
+    filteredTransactions
       .filter((t) => t.type === 'expense')
       .forEach((t) => {
         const catKey = t.categoryId || 'uncategorized';
@@ -148,7 +188,7 @@ export const ReportsPage: React.FC = () => {
       });
 
     // Count transfer fees
-    const totalTransferFees = transactions
+    const totalTransferFees = filteredTransactions
       .filter((t) => t.type === 'transfer' && (t.transferFee || 0) > 0)
       .reduce((sum, t) => sum + (t.transferFee || 0), 0);
     if (totalTransferFees > 0) {
@@ -178,12 +218,12 @@ export const ReportsPage: React.FC = () => {
     });
 
     return list.sort((a, b) => b.amount - a.amount);
-  }, [transactions, catMap, totalExpenseAll]);
+  }, [filteredTransactions, catMap, totalExpenseAll]);
 
-  // 5. Category Income Breakdown (Nguồn thu nhập)
+  // 5. Category Income Breakdown (Nguồn thu nhập theo kỳ)
   const categoryIncomes = useMemo(() => {
     const map: Record<string, number> = {};
-    transactions
+    filteredTransactions
       .filter((t) => t.type === 'income')
       .forEach((t) => {
         const catKey = t.categoryId || 'uncategorized';
@@ -203,25 +243,26 @@ export const ReportsPage: React.FC = () => {
     });
 
     return list.sort((a, b) => b.amount - a.amount);
-  }, [transactions, catMap, totalIncomeAll]);
+  }, [filteredTransactions, catMap, totalIncomeAll]);
 
-  // 6. Top 10 Largest Expenses
+  // 6. Top 10 Largest Expenses (theo kỳ đang xem)
   const top10Expenses = useMemo(() => {
-    return transactions
+    return filteredTransactions
       .filter((t) => t.type === 'expense')
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 10);
-  }, [transactions]);
+  }, [filteredTransactions]);
 
-  // 7. Budget Alerts in Current Month
-  const currentMonthStr = format(new Date(), 'yyyy-MM');
+  // 7. Budget Alerts in Target Month
+  const budgetTargetMonth = periodMode === 'month' ? selectedMonth : currentMonthStr;
+  const budgetTargetDisplay = periodMode === 'month' ? selectedMonthDisplay : format(new Date(), 'MM/yyyy');
   const budgetAlerts = useMemo(() => {
     const curMonthTx = transactions.filter(
-      (t) => t.type === 'expense' && t.date.startsWith(currentMonthStr)
+      (t) => t.type === 'expense' && t.date.startsWith(budgetTargetMonth)
     );
 
     return budgets
-      .filter((b) => b.month === currentMonthStr)
+      .filter((b) => b.month === budgetTargetMonth)
       .map((b) => {
         const cat = catMap.get(b.categoryId);
         const spent = curMonthTx
@@ -245,7 +286,7 @@ export const ReportsPage: React.FC = () => {
         };
       })
       .sort((a, b) => b.percent - a.percent);
-  }, [budgets, transactions, catMap, currentMonthStr]);
+  }, [budgets, transactions, catMap, budgetTargetMonth]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -260,23 +301,34 @@ export const ReportsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center space-x-2.5 flex-wrap gap-y-2">
+        <div className="flex items-center space-x-2 flex-wrap gap-y-2">
+          {/* Nút Xem & In / Lưu PDF báo cáo tháng */}
+          <button
+            type="button"
+            onClick={() => setPrintTargetMonth(selectedMonth)}
+            className="flex items-center space-x-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-xl shadow-md shadow-blue-500/20 transition-all cursor-pointer"
+            title="Mở bản tổng hợp A4 để in hoặc lưu PDF"
+          >
+            <Printer className="w-4 h-4" />
+            <span>In / Lưu PDF tháng {selectedMonthDisplay}</span>
+          </button>
+
           {/* Button Xem Wrapped */}
           <button
             type="button"
             onClick={() => setIsWrappedOpen(true)}
-            className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-900 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+            className="flex items-center space-x-1.5 px-3.5 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-900 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
             title="Xem báo cáo tổng kết tháng phong cách Wrapped"
           >
             <span>🎁</span>
-            <span>Wrapped {new Date().getMonth() + 1}</span>
+            <span>Wrapped {format(selectedMonthDate, 'MM/yy')}</span>
           </button>
 
-          {/* Filter Range */}
+          {/* Filter Range cho biểu đồ xu hướng */}
           <div className="flex items-center space-x-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold">
             <button
               onClick={() => setTimeRangeMonths(6)}
-              className={`px-2.5 py-1 rounded-lg transition-colors ${
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
                 timeRangeMonths === 6
                   ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -286,7 +338,7 @@ export const ReportsPage: React.FC = () => {
             </button>
             <button
               onClick={() => setTimeRangeMonths(12)}
-              className={`px-2.5 py-1 rounded-lg transition-colors ${
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
                 timeRangeMonths === 12
                   ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -297,29 +349,127 @@ export const ReportsPage: React.FC = () => {
           </div>
 
           <button
-            onClick={() =>
-              exportComprehensiveReportToExcel(
-                transactions,
-                accounts,
-                categories,
-                budgets,
-                savingsGoals,
-                debts
-              )
-            }
+            onClick={() => {
+              if (periodMode === 'month') {
+                exportMonthlyReportToExcel({
+                  monthKey: selectedMonth,
+                  monthDisplay: selectedMonthDisplay,
+                  transactions,
+                  accounts,
+                  categories,
+                  budgets,
+                  totalTrueNetWorth,
+                });
+              } else {
+                exportComprehensiveReportToExcel(
+                  transactions,
+                  accounts,
+                  categories,
+                  budgets,
+                  savingsGoals,
+                  debts
+                );
+              }
+            }}
             className="flex items-center space-x-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-xl shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            <span>Xuất toàn bộ Excel</span>
+            <span>{periodMode === 'month' ? `Excel T${selectedMonthDisplay}` : 'Xuất toàn bộ Excel'}</span>
           </button>
 
           <button
-            onClick={() => exportTransactionsToCSV(transactions, categories, accounts)}
+            onClick={() =>
+              exportTransactionsToCSV(
+                filteredTransactions,
+                categories,
+                accounts,
+                periodMode === 'month'
+                  ? `MoneyFlow_Giao_Dich_${selectedMonth.replace('-', '_')}.csv`
+                  : 'MoneyFlow_Giao_Dich.csv'
+              )
+            }
             className="flex items-center space-x-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xs transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4 text-blue-600" />
             <span>CSV</span>
           </button>
+        </div>
+      </div>
+
+      {/* Period Selector Bar (Theo tháng cụ thể hoặc Toàn bộ lịch sử) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+            <Calendar className="w-4 h-4 text-blue-600" />
+            <span>Kỳ xem báo cáo:</span>
+          </span>
+
+          <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setPeriodMode('month')}
+              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                periodMode === 'month'
+                  ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Theo từng tháng
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('all')}
+              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                periodMode === 'all'
+                  ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Toàn bộ lịch sử
+            </button>
+          </div>
+
+          {periodMode === 'month' && (
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setSelectedMonth(format(subMonths(selectedMonthDate, 1), 'yyyy-MM'))}
+                className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                title="Tháng trước"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="bg-transparent px-2 py-1 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden cursor-pointer"
+              >
+                {!availableMonths.includes(selectedMonth) && (
+                  <option value={selectedMonth}>Tháng {selectedMonthDisplay}</option>
+                )}
+                {availableMonths.map((m) => {
+                  const [y, mm] = m.split('-');
+                  return (
+                    <option key={m} value={m}>
+                      Tháng {mm}/{y}
+                    </option>
+                  );
+                })}
+              </select>
+              <button
+                type="button"
+                onClick={() => setSelectedMonth(format(addMonths(selectedMonthDate, 1), 'yyyy-MM'))}
+                className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                title="Tháng sau"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="text-2xs text-slate-500 dark:text-slate-400 font-medium">
+          Đang tổng hợp <strong>{filteredTransactions.length}</strong> giao dịch ({periodLabel})
         </div>
       </div>
 
@@ -346,20 +496,20 @@ export const ReportsPage: React.FC = () => {
         {/* Card 2: Thu nhập */}
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-4.5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
           <span className="text-3xs font-semibold uppercase tracking-wider text-slate-500">
-            Tổng thu nhập ghi nhận
+            Tổng thu nhập ({periodMode === 'month' ? `T${selectedMonthDisplay}` : 'Tất cả'})
           </span>
           <div className="mt-2.5">
             <h3 className="text-lg font-black text-emerald-600 tracking-tight">
               +{formatVND(totalIncomeAll)}
             </h3>
-            <p className="text-3xs text-slate-400 mt-0.5">Toàn bộ lịch sử</p>
+            <p className="text-3xs text-slate-400 mt-0.5">{periodLabel}</p>
           </div>
         </div>
 
         {/* Card 3: Chi tiêu */}
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-4.5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
           <span className="text-3xs font-semibold uppercase tracking-wider text-slate-500">
-            Tổng chi tiêu ghi nhận
+            Tổng chi tiêu ({periodMode === 'month' ? `T${selectedMonthDisplay}` : 'Tất cả'})
           </span>
           <div className="mt-2.5">
             <h3 className="text-lg font-black text-rose-600 tracking-tight">
@@ -603,57 +753,63 @@ export const ReportsPage: React.FC = () => {
             </div>
 
             <div className="text-3xs text-slate-400 text-center">
-              Dựa trên toàn bộ lịch sử các khoản thu đã ghi nhận
+              Dựa trên các khoản thu trong kỳ: {periodLabel}
             </div>
           </div>
 
           <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
-              Chi tiết các nguồn thu nhập
+              Chi tiết các nguồn thu nhập ({periodLabel})
             </h3>
             <p className="text-xs text-slate-400 mb-4">
               Phân loại danh mục đóng góp lớn nhất vào dòng tiền của bạn
             </p>
 
-            <div className="space-y-3">
-              {categoryIncomes.map((c, idx) => (
-                <div key={c.id} className="space-y-1.5 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center space-x-2">
-                      <span className="font-bold text-slate-400 w-4 text-center">
-                        #{idx + 1}
-                      </span>
-                      <div
-                        className="w-6 h-6 rounded-lg flex items-center justify-center text-white"
-                        style={{ backgroundColor: c.color }}
-                      >
-                        <DynamicIcon name={c.icon} className="w-3.5 h-3.5" />
+            {categoryIncomes.length > 0 ? (
+              <div className="space-y-3">
+                {categoryIncomes.map((c, idx) => (
+                  <div key={c.id} className="space-y-1.5 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center space-x-2">
+                        <span className="font-bold text-slate-400 w-4 text-center">
+                          #{idx + 1}
+                        </span>
+                        <div
+                          className="w-6 h-6 rounded-lg flex items-center justify-center text-white"
+                          style={{ backgroundColor: c.color }}
+                        >
+                          <DynamicIcon name={c.icon} className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="font-bold text-slate-800 dark:text-slate-200">{c.name}</span>
                       </div>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">{c.name}</span>
+
+                      <div className="flex items-center space-x-3">
+                        <span className="font-extrabold text-emerald-600">
+                          +{formatVND(c.amount)}
+                        </span>
+                        <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
+                          {c.percent}%
+                        </span>
+                      </div>
                     </div>
 
-                    <div className="flex items-center space-x-3">
-                      <span className="font-extrabold text-emerald-600">
-                        +{formatVND(c.amount)}
-                      </span>
-                      <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
-                        {c.percent}%
-                      </span>
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${c.percent}%`,
+                          backgroundColor: c.color,
+                        }}
+                      />
                     </div>
                   </div>
-
-                  <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${c.percent}%`,
-                        backgroundColor: c.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-10 text-center text-xs text-slate-400">
+                Chưa có khoản thu nhập nào trong {periodLabel}.
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -709,51 +865,57 @@ export const ReportsPage: React.FC = () => {
 
           <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
-              Bảng chi tiết chi tiêu theo danh mục
+              Bảng chi tiết chi tiêu theo danh mục ({periodLabel})
             </h3>
             <p className="text-xs text-slate-400 mb-4">
               Xếp hạng từ danh mục tốn nhiều ngân sách nhất đến thấp nhất
             </p>
 
-            <div className="space-y-3">
-              {categoryExpenses.map((c, idx) => (
-                <div key={c.id} className="space-y-1.5 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center space-x-2">
-                      <span className="font-bold text-slate-400 w-4 text-center">
-                        #{idx + 1}
-                      </span>
-                      <div
-                        className="w-6 h-6 rounded-lg flex items-center justify-center text-white"
-                        style={{ backgroundColor: c.color }}
-                      >
-                        <DynamicIcon name={c.icon} className="w-3.5 h-3.5" />
+            {categoryExpenses.length > 0 ? (
+              <div className="space-y-3">
+                {categoryExpenses.map((c, idx) => (
+                  <div key={c.id} className="space-y-1.5 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center space-x-2">
+                        <span className="font-bold text-slate-400 w-4 text-center">
+                          #{idx + 1}
+                        </span>
+                        <div
+                          className="w-6 h-6 rounded-lg flex items-center justify-center text-white"
+                          style={{ backgroundColor: c.color }}
+                        >
+                          <DynamicIcon name={c.icon} className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="font-bold text-slate-800 dark:text-slate-200">{c.name}</span>
                       </div>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">{c.name}</span>
+
+                      <div className="flex items-center space-x-3">
+                        <span className="font-extrabold text-slate-900 dark:text-slate-100">
+                          {formatVND(c.amount)}
+                        </span>
+                        <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                          {c.percent}%
+                        </span>
+                      </div>
                     </div>
 
-                    <div className="flex items-center space-x-3">
-                      <span className="font-extrabold text-slate-900 dark:text-slate-100">
-                        {formatVND(c.amount)}
-                      </span>
-                      <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                        {c.percent}%
-                      </span>
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${c.percent}%`,
+                          backgroundColor: c.color,
+                        }}
+                      />
                     </div>
                   </div>
-
-                  <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${c.percent}%`,
-                        backgroundColor: c.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-10 text-center text-xs text-slate-400">
+                Chưa có khoản chi tiêu nào trong {periodLabel}.
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -767,7 +929,7 @@ export const ReportsPage: React.FC = () => {
               <div>
                 <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-500" />
-                  <span>Theo dõi & Cảnh báo hạn mức ngân sách ({format(new Date(), 'MM/yyyy')})</span>
+                  <span>Theo dõi & Cảnh báo hạn mức ngân sách ({budgetTargetDisplay})</span>
                 </h3>
                 <p className="text-xs text-slate-400">
                   Cảnh báo sớm các nhóm chi tiêu vượt ngưỡng 80% hoặc đã vượt 100% định mức tháng
@@ -865,6 +1027,7 @@ export const ReportsPage: React.FC = () => {
                     <th className="py-3 px-3 text-right">Tổng chi</th>
                     <th className="py-3 px-3 text-right">Tiết kiệm ròng</th>
                     <th className="py-3 px-3 text-center">Biến động chi tiêu</th>
+                    <th className="py-3 px-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -904,6 +1067,30 @@ export const ReportsPage: React.FC = () => {
                           <span className="text-slate-400 text-3xs">-</span>
                         )}
                       </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPeriodMode('month');
+                              setSelectedMonth(m.month);
+                              setActiveReportTab('categories');
+                            }}
+                            className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 text-slate-700 dark:text-slate-300 hover:text-blue-600 text-3xs font-semibold cursor-pointer"
+                          >
+                            Xem chi tiết
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPrintTargetMonth(m.month)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 text-blue-600 dark:text-blue-300 text-3xs font-bold cursor-pointer"
+                            title={`Mở bản in báo cáo ${m.display}`}
+                          >
+                            <Printer className="w-3 h-3" />
+                            <span>In / PDF</span>
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -919,7 +1106,7 @@ export const ReportsPage: React.FC = () => {
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-4">
             <div>
               <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
-                Top 10 khoản chi lớn nhất lịch sử
+                Top 10 khoản chi lớn nhất ({periodLabel})
               </h3>
               <p className="text-xs text-slate-400">
                 Các khoản chi tiêu trọng yếu có ảnh hưởng lớn nhất tới dòng tiền
@@ -928,44 +1115,58 @@ export const ReportsPage: React.FC = () => {
             <Award className="w-6 h-6 text-amber-500" />
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {top10Expenses.map((t, idx) => {
-              const cat = catMap.get(t.categoryId || '');
-              const acc = accMap.get(t.accountId);
-              return (
-                <div
-                  key={t.id}
-                  className="py-3.5 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-slate-800/80 px-3 rounded-2xl transition-colors"
-                >
-                  <div className="flex items-center space-x-3.5">
-                    <div className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-extrabold text-xs flex items-center justify-center flex-shrink-0">
-                      {idx + 1}
+          {top10Expenses.length > 0 ? (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {top10Expenses.map((t, idx) => {
+                const cat = catMap.get(t.categoryId || '');
+                const acc = accMap.get(t.accountId);
+                return (
+                  <div
+                    key={t.id}
+                    className="py-3.5 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-slate-800/80 px-3 rounded-2xl transition-colors"
+                  >
+                    <div className="flex items-center space-x-3.5">
+                      <div className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-extrabold text-xs flex items-center justify-center flex-shrink-0">
+                        {idx + 1}
+                      </div>
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
+                          {t.note || cat?.name || 'Chi tiêu lớn'}
+                        </h4>
+                        <p className="text-2xs text-slate-400">
+                          {formatDateVN(t.date)} • {cat?.name} • {acc?.name}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
-                        {t.note || cat?.name || 'Chi tiêu lớn'}
-                      </h4>
-                      <p className="text-2xs text-slate-400">
-                        {formatDateVN(t.date)} • {cat?.name} • {acc?.name}
-                      </p>
-                    </div>
-                  </div>
 
-                  <div className="text-right">
-                    <span className="text-sm sm:text-base font-black text-rose-600">
-                      -{formatVND(t.amount)}
-                    </span>
+                    <div className="text-right">
+                      <span className="text-sm sm:text-base font-black text-rose-600">
+                        -{formatVND(t.amount)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-10 text-center text-xs text-slate-400">
+              Chưa có khoản chi tiêu nào trong {periodLabel}.
+            </div>
+          )}
         </div>
       )}
 
       <MonthlyWrappedModal
         isOpen={isWrappedOpen}
         onClose={() => setIsWrappedOpen(false)}
+        selectedMonth={selectedMonth}
+      />
+
+      <MonthlyReportPrintModal
+        isOpen={printTargetMonth !== null}
+        onClose={() => setPrintTargetMonth(null)}
+        initialMonth={printTargetMonth || selectedMonth}
+        availableMonths={availableMonths}
       />
     </div>
   );

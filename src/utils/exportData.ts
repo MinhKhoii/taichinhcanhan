@@ -172,7 +172,177 @@ export function exportComprehensiveReportToExcel(
     XLSX.utils.book_append_sheet(workbook, wsDebts, 'SoNo');
   }
 
+  // 6. Sheet Tổng hợp theo từng tháng
+  const monthlyAgg: Record<string, { income: number; expense: number; count: number }> = {};
+  transactions.forEach((t) => {
+    const monthKey = t.date.slice(0, 7);
+    if (!monthlyAgg[monthKey]) {
+      monthlyAgg[monthKey] = { income: 0, expense: 0, count: 0 };
+    }
+    monthlyAgg[monthKey].count += 1;
+    if (t.type === 'income') monthlyAgg[monthKey].income += t.amount;
+    else if (t.type === 'expense') monthlyAgg[monthKey].expense += t.amount;
+    else if (t.type === 'transfer' && (t.transferFee || 0) > 0) {
+      monthlyAgg[monthKey].expense += t.transferFee || 0;
+    }
+  });
+  const monthlySummaryRows = Object.entries(monthlyAgg)
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([month, v]) => {
+      const savings = v.income - v.expense;
+      const rate = v.income > 0 ? `${Math.round((savings / v.income) * 100)}%` : '0%';
+      const [y, m] = month.split('-');
+      return {
+        Tháng: `${m}/${y}`,
+        'Số giao dịch': v.count,
+        'Tổng thu (VNĐ)': v.income,
+        'Tổng chi (VNĐ)': v.expense,
+        'Tiết kiệm ròng (VNĐ)': savings,
+        'Tỷ lệ tiết kiệm': rate,
+      };
+    });
+  if (monthlySummaryRows.length > 0) {
+    const wsMonthly = XLSX.utils.json_to_sheet(monthlySummaryRows);
+    XLSX.utils.book_append_sheet(workbook, wsMonthly, 'TongHopTheoThang');
+  }
+
   XLSX.writeFile(workbook, fileName);
+}
+
+export function exportMonthlyReportToExcel(params: {
+  monthKey: string; // 'YYYY-MM'
+  monthDisplay: string; // 'MM/YYYY'
+  transactions: Transaction[];
+  accounts: Account[];
+  categories: Category[];
+  budgets: Budget[];
+  totalTrueNetWorth: number;
+}) {
+  const { monthKey, monthDisplay, transactions, accounts, categories, budgets, totalTrueNetWorth } = params;
+  const catMap = new Map(categories.map((c) => [c.id, c.name]));
+  const accMap = new Map(accounts.map((a) => [a.id, a.name]));
+  const monthTxs = transactions
+    .filter((t) => t.date.startsWith(monthKey))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const income = monthTxs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const expense =
+    monthTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0) +
+    monthTxs
+      .filter((t) => t.type === 'transfer' && (t.transferFee || 0) > 0)
+      .reduce((s, t) => s + (t.transferFee || 0), 0);
+  const savings = income - expense;
+  const savingRate = income > 0 ? Math.round((savings / income) * 100) : 0;
+
+  const workbook = XLSX.utils.book_new();
+
+  // Sheet 1: Tổng quan tháng
+  const overviewRows = [
+    { 'Chỉ tiêu báo cáo': 'Kỳ báo cáo', 'Giá trị': `Tháng ${monthDisplay}` },
+    { 'Chỉ tiêu báo cáo': 'Ngày xuất báo cáo', 'Giá trị': new Date().toLocaleDateString('vi-VN') },
+    { 'Chỉ tiêu báo cáo': 'Tổng số giao dịch trong tháng', 'Giá trị': monthTxs.length },
+    { 'Chỉ tiêu báo cáo': 'Tổng thu nhập (VNĐ)', 'Giá trị': income },
+    { 'Chỉ tiêu báo cáo': 'Tổng chi tiêu (VNĐ)', 'Giá trị': expense },
+    { 'Chỉ tiêu báo cáo': 'Tiết kiệm ròng (VNĐ)', 'Giá trị': savings },
+    { 'Chỉ tiêu báo cáo': 'Tỷ lệ tiết kiệm (%)', 'Giá trị': `${savingRate}%` },
+    { 'Chỉ tiêu báo cáo': 'Tài sản ròng hiện tại (VNĐ)', 'Giá trị': totalTrueNetWorth },
+  ];
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(overviewRows), 'TongQuanThang');
+
+  // Sheet 2: Cơ cấu chi tiêu
+  const expByCat: Record<string, { amount: number; count: number }> = {};
+  monthTxs.forEach((t) => {
+    if (t.type === 'expense') {
+      const key = t.categoryId || 'uncategorized';
+      if (!expByCat[key]) expByCat[key] = { amount: 0, count: 0 };
+      expByCat[key].amount += t.amount;
+      expByCat[key].count += 1;
+    } else if (t.type === 'transfer' && (t.transferFee || 0) > 0) {
+      if (!expByCat['transfer_fees']) expByCat['transfer_fees'] = { amount: 0, count: 0 };
+      expByCat['transfer_fees'].amount += t.transferFee || 0;
+      expByCat['transfer_fees'].count += 1;
+    }
+  });
+  const expRows = Object.entries(expByCat)
+    .sort(([, a], [, b]) => b.amount - a.amount)
+    .map(([cId, val], idx) => ({
+      STT: idx + 1,
+      'Danh mục chi tiêu':
+        cId === 'transfer_fees' ? 'Phí chuyển khoản' : catMap.get(cId) || 'Khác / Chưa phân loại',
+      'Số giao dịch': val.count,
+      'Số tiền (VNĐ)': val.amount,
+      'Tỷ trọng (%)': expense > 0 ? `${((val.amount / expense) * 100).toFixed(1)}%` : '0%',
+    }));
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(expRows.length > 0 ? expRows : [{ 'Thông báo': 'Chưa có chi tiêu trong tháng này' }]),
+    'ChiTieuTheoDanhMuc'
+  );
+
+  // Sheet 3: Cơ cấu nguồn thu
+  const incByCat: Record<string, { amount: number; count: number }> = {};
+  monthTxs
+    .filter((t) => t.type === 'income')
+    .forEach((t) => {
+      const key = t.categoryId || 'uncategorized';
+      if (!incByCat[key]) incByCat[key] = { amount: 0, count: 0 };
+      incByCat[key].amount += t.amount;
+      incByCat[key].count += 1;
+    });
+  const incRows = Object.entries(incByCat)
+    .sort(([, a], [, b]) => b.amount - a.amount)
+    .map(([cId, val], idx) => ({
+      STT: idx + 1,
+      'Nguồn thu nhập': catMap.get(cId) || 'Thu nhập khác',
+      'Số giao dịch': val.count,
+      'Số tiền (VNĐ)': val.amount,
+      'Tỷ trọng (%)': income > 0 ? `${((val.amount / income) * 100).toFixed(1)}%` : '0%',
+    }));
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(incRows.length > 0 ? incRows : [{ 'Thông báo': 'Chưa có thu nhập trong tháng này' }]),
+    'ThuNhapTheoDanhMuc'
+  );
+
+  // Sheet 4: Ngân sách tháng (nếu có)
+  const monthBudgets = budgets.filter((b) => b.month === monthKey);
+  if (monthBudgets.length > 0) {
+    const budgetRows = monthBudgets.map((b, idx) => {
+      const spent = monthTxs
+        .filter((t) => t.type === 'expense' && t.categoryId === b.categoryId)
+        .reduce((s, t) => s + t.amount, 0);
+      const pct = b.amount > 0 ? Math.round((spent / b.amount) * 100) : 0;
+      return {
+        STT: idx + 1,
+        'Danh mục': catMap.get(b.categoryId) || b.categoryId,
+        'Hạn mức (VNĐ)': b.amount,
+        'Đã chi (VNĐ)': spent,
+        'Còn lại / Vượt (VNĐ)': b.amount - spent,
+        'Tiến độ': `${pct}%`,
+        'Đánh giá': spent > b.amount ? 'Vượt ngân sách' : pct >= 80 ? 'Gần chạm hạn mức' : 'An toàn',
+      };
+    });
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(budgetRows), 'NganSachThang');
+  }
+
+  // Sheet 5: Chi tiết giao dịch trong tháng
+  const txRows = monthTxs.map((t, idx) => ({
+    STT: idx + 1,
+    Ngày: formatDateVN(t.date),
+    Loại: t.type === 'income' ? 'Thu nhập' : t.type === 'expense' ? 'Chi tiêu' : 'Chuyển khoản',
+    'Số tiền (VNĐ)': t.amount,
+    'Danh mục': t.categoryId ? catMap.get(t.categoryId) || 'Khác' : 'Chuyển khoản',
+    'Tài khoản': accMap.get(t.accountId) || t.accountId,
+    'Ghi chú': t.note || '',
+  }));
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(txRows.length > 0 ? txRows : [{ 'Thông báo': 'Không có giao dịch nào trong tháng này' }]),
+    'ChiTietGiaoDich'
+  );
+
+  const safeFileSuffix = monthKey.replace('-', '_');
+  XLSX.writeFile(workbook, `MoneyFlow_Bao_Cao_Thang_${safeFileSuffix}.xlsx`);
 }
 
 export function exportTransactionsToCSV(

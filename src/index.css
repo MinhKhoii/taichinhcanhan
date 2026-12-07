@@ -188,3 +188,98 @@ body.modal-open {
   touch-action: pan-y !important;
 }
 
+/* ===================== PRINT / PDF REPORT STYLES ===================== */
+.print-paper {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+.print-paper .print-card {
+  background-color: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+.print-paper .print-text-dark {
+  color: #0f172a !important;
+}
+
+.print-paper .print-text-muted {
+  color: #475569 !important;
+}
+
+.print-paper .print-text-soft {
+  color: #64748b !important;
+}
+
+.print-paper table th {
+  background-color: #f1f5f9 !important;
+  color: #334155 !important;
+}
+
+.print-paper table td,
+.print-paper table th {
+  border-color: #e2e8f0 !important;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    height: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #root {
+    max-width: none !important;
+    overflow: visible !important;
+    min-height: 0 !important;
+  }
+
+  /* When the Printable Monthly Report Modal is open, print ONLY the A4 sheet across multiple pages cleanly */
+  body.monthly-report-modal-open > *:not(.print-portal-root) {
+    display: none !important;
+  }
+
+  body.monthly-report-modal-open .print-portal-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    width: 100% !important;
+  }
+
+  body.monthly-report-modal-open .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+

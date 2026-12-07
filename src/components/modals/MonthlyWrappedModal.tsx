@@ -23,18 +23,26 @@ import {
 interface MonthlyWrappedModalProps {
   isOpen: boolean;
   onClose: () => void;
+  selectedMonth?: string; // 'YYYY-MM'
 }
 
-export const MonthlyWrappedModal: React.FC<MonthlyWrappedModalProps> = ({ isOpen, onClose }) => {
+export const MonthlyWrappedModal: React.FC<MonthlyWrappedModalProps> = ({
+  isOpen,
+  onClose,
+  selectedMonth,
+}) => {
   const { transactions, categories, user } = useFinancial();
   const [currentSlide, setCurrentSlide] = useState(0);
 
   useModalEscape(onClose, isOpen);
 
   const today = new Date();
-  const currentYearMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-  const currentMonth = today.getMonth() + 1;
-  const currentYear = today.getFullYear();
+  const defaultYearMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const currentYearMonth = selectedMonth || defaultYearMonth;
+  const [parsedYearStr, parsedMonthStr] = currentYearMonth.split('-');
+  const currentMonth = Number(parsedMonthStr) || today.getMonth() + 1;
+  const currentYear = Number(parsedYearStr) || today.getFullYear();
+  const isCurrentCalendarMonth = currentYearMonth === defaultYearMonth;
 
   // Compute metrics for current month
   const metrics = useMemo(() => {
@@ -115,7 +123,9 @@ export const MonthlyWrappedModal: React.FC<MonthlyWrappedModalProps> = ({ isOpen
       aiComment = 'Tháng này có thể bạn đã có các khoản chi lớn đột xuất. Đừng lo lắng, hãy rà soát lại danh mục lớn nhất để lấy lại nhịp cân bằng tháng sau nhé!';
     }
 
-    const daysInMonth = today.getDate() || 1;
+    const daysInMonth = isCurrentCalendarMonth
+      ? today.getDate() || 1
+      : new Date(currentYear, currentMonth, 0).getDate() || 30;
     const avgDailyExpense = Math.round(expense / daysInMonth);
 
     return {
@@ -136,7 +146,7 @@ export const MonthlyWrappedModal: React.FC<MonthlyWrappedModalProps> = ({ isOpen
       aiComment,
       avgDailyExpense,
     };
-  }, [transactions, categories, currentYearMonth, today]);
+  }, [transactions, categories, currentYearMonth, isCurrentCalendarMonth, currentYear, currentMonth, today]);
 
   if (!isOpen) return null;
 
