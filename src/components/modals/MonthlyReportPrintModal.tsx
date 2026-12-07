@@ -15,14 +15,16 @@ import {
 import { useFinancial } from '../../context/FinancialContext';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import { formatVND, formatDateVN } from '../../utils/formatters';
-import { exportComprehensiveReportToExcel, exportMonthlyReportToExcel } from '../../utils/exportData';
+import { exportComprehensiveReportToExcel, exportPeriodReportToExcel } from '../../utils/exportData';
+import { buildWalletCashflowSummary, resolveReportCategory } from '../../utils/transactionHelpers';
 import { format, subMonths, addMonths, parse } from 'date-fns';
 
 interface MonthlyReportPrintModalProps {
   isOpen: boolean;
   onClose: () => void;
-  initialMonth: string; // 'YYYY-MM' | 'all'
+  initialMonth: string; // 'YYYY-MM' | 'year:YYYY' | 'all'
   availableMonths: string[];
+  availableYears?: string[];
 }
 
 export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = ({
@@ -30,6 +32,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
   onClose,
   initialMonth,
   availableMonths,
+  availableYears = [],
 }) => {
   const {
     transactions,
@@ -42,7 +45,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
     isPrivacyMode,
   } = useFinancial();
 
-  const [selectedMonth, setSelectedMonth] = useState(initialMonth);
+  const [selectedPeriod, setSelectedPeriod] = useState(initialMonth);
   const [includeTransactions, setIncludeTransactions] = useState(true);
   const [includeAccounts, setIncludeAccounts] = useState(true);
   const [revealInPrint, setRevealInPrint] = useState(false);
@@ -51,7 +54,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
 
   useEffect(() => {
     if (isOpen) {
-      setSelectedMonth(initialMonth);
+      setSelectedPeriod(initialMonth);
       setRevealInPrint(false);
     }
   }, [isOpen, initialMonth]);
@@ -72,17 +75,28 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
-  const isAllTime = selectedMonth === 'all';
+  const isAllTime = selectedPeriod === 'all';
+  const isYearMode = selectedPeriod.startsWith('year:');
+  const selectedYear = isYearMode ? selectedPeriod.replace('year:', '') : '';
 
   const monthDate = useMemo(() => {
-    if (isAllTime) return new Date();
-    const parsed = parse(selectedMonth, 'yyyy-MM', new Date());
+    if (isAllTime || isYearMode) return new Date();
+    const parsed = parse(selectedPeriod, 'yyyy-MM', new Date());
     return isNaN(parsed.getTime()) ? new Date() : parsed;
-  }, [selectedMonth, isAllTime]);
+  }, [selectedPeriod, isAllTime, isYearMode]);
 
-  const monthDisplay = isAllTime ? 'Toàn bộ lịch sử' : format(monthDate, 'MM/yyyy');
-  const prevMonthKey = format(subMonths(monthDate, 1), 'yyyy-MM');
-  const prevMonthDisplay = format(subMonths(monthDate, 1), 'MM/yyyy');
+  const periodDisplay = isAllTime
+    ? 'Toàn bộ lịch sử'
+    : isYearMode
+    ? `Năm ${selectedYear}`
+    : `Tháng ${format(monthDate, 'MM/yyyy')}`;
+
+  const prevPeriodKey = isYearMode
+    ? String(Number(selectedYear) - 1)
+    : format(subMonths(monthDate, 1), 'yyyy-MM');
+  const prevPeriodDisplay = isYearMode
+    ? `Năm ${Number(selectedYear) - 1}`
+    : `T${format(subMonths(monthDate, 1), 'MM/yyyy')}`;
 
   const totalWalletBalances = useMemo(
     () => accounts.reduce((sum, a) => sum + a.balance, 0),
@@ -105,13 +119,17 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
   const totalTrueNetWorth = totalWalletBalances + totalLendRemaining - totalBorrowRemaining;
 
   const reportData = useMemo(() => {
-    const monthTxs = (
+    const periodTxs = (
       isAllTime
         ? [...transactions]
-        : transactions.filter((t) => t.date.startsWith(selectedMonth))
+        : isYearMode
+        ? transactions.filter((t) => t.date.startsWith(selectedYear))
+        : transactions.filter((t) => t.date.startsWith(selectedPeriod))
     ).sort((a, b) => a.date.localeCompare(b.date));
 
-    const prevTxs = isAllTime ? [] : transactions.filter((t) => t.date.startsWith(prevMonthKey));
+    const prevTxs = isAllTime
+      ? []
+      : transactions.filter((t) => t.date.startsWith(prevPeriodKey));
 
     const calcTotals = (list: typeof transactions) => {
       let inc = 0;
@@ -127,7 +145,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
       return { income: inc, expense: exp + fees, savings: inc - (exp + fees) };
     };
 
-    const current = calcTotals(monthTxs);
+    const current = calcTotals(periodTxs);
     const prev = calcTotals(prevTxs);
     const savingRate =
       current.income > 0 ? Math.max(0, Math.round((current.savings / current.income) * 100)) : 0;
@@ -137,16 +155,18 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
     const incomeDeltaPct =
       prev.income > 0 ? ((current.income - prev.income) / prev.income) * 100 : null;
 
-    // Expense breakdown
-    const expMap: Record<string, { amount: number; count: number }> = {};
-    monthTxs.forEach((t) => {
+    // Expense breakdown (separating Debt & Transfer fees)
+    const expMap: Record<string, { name: string; amount: number; count: number }> = {};
+    periodTxs.forEach((t) => {
       if (t.type === 'expense') {
-        const key = t.categoryId || 'uncategorized';
-        if (!expMap[key]) expMap[key] = { amount: 0, count: 0 };
-        expMap[key].amount += t.amount;
-        expMap[key].count += 1;
+        const resolved = resolveReportCategory(t, catMap);
+        if (!expMap[resolved.id]) expMap[resolved.id] = { name: resolved.name, amount: 0, count: 0 };
+        expMap[resolved.id].amount += t.amount;
+        expMap[resolved.id].count += 1;
       } else if (t.type === 'transfer' && (t.transferFee || 0) > 0) {
-        if (!expMap['transfer_fees']) expMap['transfer_fees'] = { amount: 0, count: 0 };
+        if (!expMap['transfer_fees']) {
+          expMap['transfer_fees'] = { name: 'Phí chuyển khoản ngân hàng', amount: 0, count: 0 };
+        }
         expMap['transfer_fees'].amount += t.transferFee || 0;
         expMap['transfer_fees'].count += 1;
       }
@@ -154,62 +174,66 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
     const expenseBreakdown = Object.entries(expMap)
       .map(([id, val]) => ({
         id,
-        name:
-          id === 'transfer_fees'
-            ? 'Phí chuyển khoản ngân hàng'
-            : catMap.get(id)?.name || 'Chi khác / Chưa phân loại',
+        name: val.name,
         amount: val.amount,
         count: val.count,
         percent: current.expense > 0 ? ((val.amount / current.expense) * 100).toFixed(1) : '0.0',
       }))
       .sort((a, b) => b.amount - a.amount);
 
-    // Income breakdown
-    const incMap: Record<string, { amount: number; count: number }> = {};
-    monthTxs
+    // Income breakdown (separating Debt)
+    const incMap: Record<string, { name: string; amount: number; count: number }> = {};
+    periodTxs
       .filter((t) => t.type === 'income')
       .forEach((t) => {
-        const key = t.categoryId || 'uncategorized';
-        if (!incMap[key]) incMap[key] = { amount: 0, count: 0 };
-        incMap[key].amount += t.amount;
-        incMap[key].count += 1;
+        const resolved = resolveReportCategory(t, catMap);
+        if (!incMap[resolved.id]) incMap[resolved.id] = { name: resolved.name, amount: 0, count: 0 };
+        incMap[resolved.id].amount += t.amount;
+        incMap[resolved.id].count += 1;
       });
     const incomeBreakdown = Object.entries(incMap)
       .map(([id, val]) => ({
         id,
-        name: catMap.get(id)?.name || 'Thu nhập khác',
+        name: val.name,
         amount: val.amount,
         count: val.count,
         percent: current.income > 0 ? ((val.amount / current.income) * 100).toFixed(1) : '0.0',
       }))
       .sort((a, b) => b.amount - a.amount);
 
-    // Monthly budgets
-    const monthBudgets = isAllTime
-      ? []
-      : budgets
-          .filter((b) => b.month === selectedMonth)
-          .map((b) => {
-            const spent = monthTxs
-              .filter((t) => t.type === 'expense' && t.categoryId === b.categoryId)
-              .reduce((s, t) => s + t.amount, 0);
-            const pct = b.amount > 0 ? Math.round((spent / b.amount) * 100) : 0;
-            return {
-              id: b.id,
-              name: catMap.get(b.categoryId)?.name || 'Danh mục',
-              limit: b.amount,
-              spent,
-              remaining: b.amount - spent,
-              percent: pct,
-              isOver: spent > b.amount,
-            };
-          })
-          .sort((a, b) => b.percent - a.percent);
+    // Monthly budgets (when viewing a specific month)
+    const monthBudgets =
+      !isAllTime && !isYearMode
+        ? budgets
+            .filter((b) => b.month === selectedPeriod)
+            .map((b) => {
+              const spent = periodTxs
+                .filter((t) => t.type === 'expense' && t.categoryId === b.categoryId)
+                .reduce((s, t) => s + t.amount, 0);
+              const pct = b.amount > 0 ? Math.round((spent / b.amount) * 100) : 0;
+              return {
+                id: b.id,
+                name: catMap.get(b.categoryId)?.name || 'Danh mục',
+                limit: b.amount,
+                spent,
+                remaining: b.amount - spent,
+                percent: pct,
+                isOver: spent > b.amount,
+              };
+            })
+            .sort((a, b) => b.percent - a.percent)
+        : [];
 
-    // Monthly breakdown (only shown when printing all-time history)
+    // Monthly breakdown (for Year mode or All-time mode)
     const monthlyRollupMap: Record<string, { income: number; expense: number; count: number }> = {};
-    if (isAllTime) {
-      monthTxs.forEach((t) => {
+    if (isYearMode) {
+      for (let m = 1; m <= 12; m++) {
+        const key = `${selectedYear}-${String(m).padStart(2, '0')}`;
+        monthlyRollupMap[key] = { income: 0, expense: 0, count: 0 };
+      }
+    }
+    if (isAllTime || isYearMode) {
+      periodTxs.forEach((t) => {
         const mKey = t.date.slice(0, 7);
         if (!monthlyRollupMap[mKey]) monthlyRollupMap[mKey] = { income: 0, expense: 0, count: 0 };
         monthlyRollupMap[mKey].count += 1;
@@ -221,7 +245,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
       });
     }
     const monthlyRollup = Object.entries(monthlyRollupMap)
-      .sort(([a], [b]) => b.localeCompare(a))
+      .sort(([a], [b]) => (isYearMode ? a.localeCompare(b) : b.localeCompare(a)))
       .map(([month, v]) => {
         const [y, mm] = month.split('-');
         return {
@@ -232,8 +256,11 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
         };
       });
 
+    // Wallet Cashflow Summary
+    const walletRows = buildWalletCashflowSummary(accounts, periodTxs);
+
     return {
-      monthTxs,
+      periodTxs,
       current,
       prev,
       savingRate,
@@ -243,8 +270,19 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
       incomeBreakdown,
       monthBudgets,
       monthlyRollup,
+      walletRows,
     };
-  }, [transactions, budgets, selectedMonth, prevMonthKey, catMap, isAllTime]);
+  }, [
+    transactions,
+    budgets,
+    accounts,
+    selectedPeriod,
+    selectedYear,
+    prevPeriodKey,
+    catMap,
+    isAllTime,
+    isYearMode,
+  ]);
 
   if (!isOpen) return null;
 
@@ -252,21 +290,33 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
     window.print();
   };
 
-  const handlePrevMonth = () => {
+  const handlePrevPeriod = () => {
     if (isAllTime) {
-      setSelectedMonth(availableMonths[0] || format(new Date(), 'yyyy-MM'));
+      setSelectedPeriod(availableMonths[0] || format(new Date(), 'yyyy-MM'));
+    } else if (isYearMode) {
+      setSelectedPeriod(`year:${Number(selectedYear) - 1}`);
     } else {
-      setSelectedMonth(format(subMonths(monthDate, 1), 'yyyy-MM'));
+      setSelectedPeriod(format(subMonths(monthDate, 1), 'yyyy-MM'));
     }
   };
 
-  const handleNextMonth = () => {
+  const handleNextPeriod = () => {
     if (isAllTime) {
-      setSelectedMonth(availableMonths[0] || format(new Date(), 'yyyy-MM'));
+      setSelectedPeriod(availableMonths[0] || format(new Date(), 'yyyy-MM'));
+    } else if (isYearMode) {
+      setSelectedPeriod(`year:${Number(selectedYear) + 1}`);
     } else {
-      setSelectedMonth(format(addMonths(monthDate, 1), 'yyyy-MM'));
+      setSelectedPeriod(format(addMonths(monthDate, 1), 'yyyy-MM'));
     }
   };
+
+  // Sequential Roman Numerals for visible sections
+  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+  let secIdx = 2; // I = Expense, II = Income
+  const budgetRoman = reportData.monthBudgets.length > 0 ? romans[secIdx++] : '';
+  const rollupRoman = (isAllTime || isYearMode) && reportData.monthlyRollup.length > 0 ? romans[secIdx++] : '';
+  const walletRoman = includeAccounts && reportData.walletRows.length > 0 ? romans[secIdx++] : '';
+  const goalsRoman = (isYearMode || isAllTime) && (savingsGoals.length > 0 || debts.length > 0) ? romans[secIdx++] : '';
 
   return createPortal(
     <div
@@ -281,20 +331,28 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1">
             <button
               type="button"
-              onClick={handlePrevMonth}
+              onClick={handlePrevPeriod}
               className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
-              title="Tháng trước"
+              title="Kỳ trước"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <select
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              value={selectedPeriod}
+              onChange={(e) => setSelectedPeriod(e.target.value)}
               className="bg-transparent px-2 py-1 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden cursor-pointer"
             >
               <option value="all">Toàn bộ lịch sử</option>
-              {!isAllTime && !availableMonths.includes(selectedMonth) && (
-                <option value={selectedMonth}>Tháng {monthDisplay}</option>
+              {availableYears.map((y) => (
+                <option key={`year:${y}`} value={`year:${y}`}>
+                  Cả năm {y}
+                </option>
+              ))}
+              {isYearMode && !availableYears.includes(selectedYear) && (
+                <option value={selectedPeriod}>Cả năm {selectedYear}</option>
+              )}
+              {!isAllTime && !isYearMode && !availableMonths.includes(selectedPeriod) && (
+                <option value={selectedPeriod}>{periodDisplay}</option>
               )}
               {availableMonths.map((m) => {
                 const [y, mm] = m.split('-');
@@ -307,9 +365,9 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             </select>
             <button
               type="button"
-              onClick={handleNextMonth}
+              onClick={handleNextPeriod}
               className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
-              title="Tháng sau"
+              title="Kỳ sau"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -338,7 +396,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             ) : (
               <Square className="w-3.5 h-3.5 text-slate-400" />
             )}
-            <span>Kèm số dư ví</span>
+            <span>Kèm dòng tiền ví</span>
           </button>
 
           {isPrivacyMode && (
@@ -372,9 +430,9 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
                   debts
                 );
               } else {
-                exportMonthlyReportToExcel({
-                  monthKey: selectedMonth,
-                  monthDisplay,
+                exportPeriodReportToExcel({
+                  periodKey: isYearMode ? selectedYear : selectedPeriod,
+                  periodDisplay,
                   transactions,
                   accounts,
                   categories,
@@ -421,7 +479,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               <h1 className="text-xl font-black tracking-tight print-text-dark">
                 {isAllTime
                   ? 'BÁO CÁO TÀI CHÍNH TỔNG HỢP (TOÀN BỘ LỊCH SỬ)'
-                  : `BÁO CÁO TÀI CHÍNH THÁNG ${monthDisplay}`}
+                  : `BÁO CÁO TÀI CHÍNH ${periodDisplay.toUpperCase()}`}
               </h1>
               <p className="text-xs print-text-soft">
                 MoneyFlow Personal Finance • Chủ tài khoản:{' '}
@@ -439,7 +497,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             </div>
             <div>
               Tổng số giao dịch:{' '}
-              <strong className="print-text-dark">{reportData.monthTxs.length} bút toán</strong>
+              <strong className="print-text-dark">{reportData.periodTxs.length} bút toán</strong>
             </div>
           </div>
         </div>
@@ -457,7 +515,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               {isAllTime
                 ? 'Tổng thu nhập tất cả các kỳ'
                 : reportData.incomeDeltaPct !== null
-                ? `${reportData.incomeDeltaPct >= 0 ? '+' : ''}${reportData.incomeDeltaPct.toFixed(1)}% so với T${prevMonthDisplay}`
+                ? `${reportData.incomeDeltaPct >= 0 ? '+' : ''}${reportData.incomeDeltaPct.toFixed(1)}% so với ${prevPeriodDisplay}`
                 : `Kỳ trước: ${fmtMoney(reportData.prev.income)}`}
             </div>
           </div>
@@ -473,7 +531,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               {isAllTime
                 ? 'Đã bao gồm phí chuyển khoản'
                 : reportData.expenseDeltaPct !== null
-                ? `${reportData.expenseDeltaPct >= 0 ? '+' : ''}${reportData.expenseDeltaPct.toFixed(1)}% so với T${prevMonthDisplay}`
+                ? `${reportData.expenseDeltaPct >= 0 ? '+' : ''}${reportData.expenseDeltaPct.toFixed(1)}% so với ${prevPeriodDisplay}`
                 : 'Đã bao gồm phí chuyển khoản'}
             </div>
           </div>
@@ -500,7 +558,11 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               {reportData.savingRate}%
             </div>
             <div className="text-3xs print-text-soft mt-1">
-              {reportData.savingRate >= 20 ? 'Đạt chuẩn (>= 20%)' : 'Mục tiêu khuyến nghị: 20%'}
+              {reportData.current.savings < 0
+                ? 'Chi > Thu trong kỳ'
+                : reportData.savingRate >= 20
+                ? 'Đạt chuẩn (>= 20%)'
+                : 'Mục tiêu khuyến nghị: 20%'}
             </div>
           </div>
         </div>
@@ -543,7 +605,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               </table>
             ) : (
               <p className="text-xs print-text-soft italic py-3">
-                Không có khoản chi tiêu nào trong tháng {monthDisplay}.
+                Không có khoản chi tiêu nào trong {periodDisplay}.
               </p>
             )}
           </div>
@@ -584,7 +646,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               </table>
             ) : (
               <p className="text-xs print-text-soft italic py-3">
-                Không có khoản thu nhập nào trong tháng {monthDisplay}.
+                Không có khoản thu nhập nào trong {periodDisplay}.
               </p>
             )}
           </div>
@@ -594,7 +656,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
         {reportData.monthBudgets.length > 0 && (
           <div className="print-avoid-break space-y-2">
             <h2 className="text-xs font-black uppercase tracking-wider print-text-dark border-b border-slate-200 pb-1.5">
-              III. Đối chiếu Ngân sách Tháng {monthDisplay}
+              {budgetRoman}. Đối chiếu Ngân sách {periodDisplay}
             </h2>
             <table className="w-full text-xs border-collapse border border-slate-200">
               <thead>
@@ -635,11 +697,11 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
           </div>
         )}
 
-        {/* Section 3b: Multi-month summary when printing all-time history */}
-        {isAllTime && reportData.monthlyRollup.length > 0 && (
+        {/* Multi-month Rollup (Year mode or All-Time mode) */}
+        {(isAllTime || isYearMode) && reportData.monthlyRollup.length > 0 && (
           <div className="print-avoid-break space-y-2">
             <h2 className="text-xs font-black uppercase tracking-wider print-text-dark border-b border-slate-200 pb-1.5">
-              III. Tổng hợp Thu - Chi theo Từng tháng
+              {rollupRoman}. Tổng hợp Thu - Chi qua từng tháng ({periodDisplay})
             </h2>
             <table className="w-full text-xs border-collapse border border-slate-200">
               <thead>
@@ -654,7 +716,9 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               <tbody>
                 {reportData.monthlyRollup.map((m) => (
                   <tr key={m.month}>
-                    <td className="py-1.5 px-2.5 border font-bold print-text-dark">Tháng {m.display}</td>
+                    <td className="py-1.5 px-2.5 border font-bold print-text-dark">
+                      Tháng {m.display}
+                    </td>
                     <td className="py-1.5 px-2 border text-center print-text-muted">{m.count}</td>
                     <td className="py-1.5 px-2.5 border text-right font-bold text-emerald-700">
                       +{fmtMoney(m.income)}
@@ -676,58 +740,108 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
           </div>
         )}
 
-        {/* Section 4: Account Balances Snapshot */}
-        {includeAccounts && accounts.length > 0 && (
+        {/* Wallet Cashflow & Current Balances */}
+        {includeAccounts && reportData.walletRows.length > 0 && (
           <div className="print-avoid-break space-y-2">
             <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
               <h2 className="text-xs font-black uppercase tracking-wider print-text-dark">
-                {reportData.monthBudgets.length > 0 || (isAllTime && reportData.monthlyRollup.length > 0)
-                  ? 'IV'
-                  : 'III'}
-                . Số dư Ví & Tài sản ròng hiện tại
+                {walletRoman}. Dòng tiền theo Ví & Tài sản ròng hiện tại
               </h2>
               <span className="text-xs font-bold text-blue-700">
                 Tài sản ròng thực tế: {fmtMoney(totalTrueNetWorth)}
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {accounts.map((a) => (
-                <div
-                  key={a.id}
-                  className="print-card px-3 py-2 rounded-lg border border-slate-200 flex items-center justify-between text-xs"
-                >
-                  <span className="font-semibold print-text-dark truncate pr-2">{a.name}</span>
-                  <span className="font-bold print-text-dark shrink-0">{fmtMoney(a.balance)}</span>
+            <table className="w-full text-xs border-collapse border border-slate-200">
+              <thead>
+                <tr>
+                  <th className="py-2 px-2.5 text-left border">Ví / Tài khoản</th>
+                  <th className="py-2 px-2.5 text-right border">Thu vào</th>
+                  <th className="py-2 px-2.5 text-right border">Chi ra</th>
+                  <th className="py-2 px-2.5 text-right border">Chuyển ròng</th>
+                  <th className="py-2 px-2.5 text-right border">Số dư hiện tại</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reportData.walletRows.map((w) => {
+                  const netTransfer = w.transferIn - w.transferOut;
+                  return (
+                    <tr key={w.accountId}>
+                      <td className="py-1.5 px-2.5 border font-bold print-text-dark">{w.name}</td>
+                      <td className="py-1.5 px-2.5 border text-right text-emerald-700 font-semibold">
+                        +{fmtMoney(w.inflow)}
+                      </td>
+                      <td className="py-1.5 px-2.5 border text-right text-rose-700 font-semibold">
+                        -{fmtMoney(w.outflow)}
+                      </td>
+                      <td className="py-1.5 px-2.5 border text-right print-text-muted font-medium">
+                        {netTransfer !== 0 ? fmtMoney(netTransfer, true) : '-'}
+                      </td>
+                      <td className="py-1.5 px-2.5 border text-right font-black print-text-dark">
+                        {fmtMoney(w.currentBalance)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Goals & Debts Summary (Year / All-Time) */}
+        {(isYearMode || isAllTime) && (savingsGoals.length > 0 || debts.length > 0) && (
+          <div className="print-avoid-break space-y-2">
+            <h2 className="text-xs font-black uppercase tracking-wider print-text-dark border-b border-slate-200 pb-1.5">
+              {goalsRoman}. Tình hình Sổ nợ & Mục tiêu tiết kiệm hiện tại
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="print-card p-3 rounded-xl border border-slate-200">
+                <div className="text-3xs font-bold uppercase print-text-soft">Cho vay còn phải thu</div>
+                <div className="text-sm font-black text-emerald-700 mt-1">
+                  +{fmtMoney(totalLendRemaining)}
                 </div>
-              ))}
+              </div>
+              <div className="print-card p-3 rounded-xl border border-slate-200">
+                <div className="text-3xs font-bold uppercase print-text-soft">Đang đi vay còn nợ</div>
+                <div className="text-sm font-black text-rose-700 mt-1">
+                  -{fmtMoney(totalBorrowRemaining)}
+                </div>
+              </div>
+              <div className="print-card p-3 rounded-xl border border-slate-200">
+                <div className="text-3xs font-bold uppercase print-text-soft">
+                  Mục tiêu tiết kiệm ({savingsGoals.length})
+                </div>
+                <div className="text-sm font-black text-blue-700 mt-1">
+                  {fmtMoney(savingsGoals.reduce((s, g) => s + g.currentAmount, 0))}
+                </div>
+              </div>
             </div>
           </div>
         )}
 
-        {/* Section 5: Detailed Monthly Transactions */}
+        {/* Detailed Transactions */}
         {includeTransactions && (
           <div className="space-y-2">
             <h2 className="text-xs font-black uppercase tracking-wider print-text-dark border-b border-slate-200 pb-1.5">
-              Chi tiết Bảng kê Giao dịch {isAllTime ? '(Toàn bộ lịch sử)' : `Tháng ${monthDisplay}`} ({reportData.monthTxs.length} giao dịch)
+              Chi tiết Bảng kê Giao dịch ({periodDisplay} • {reportData.periodTxs.length} giao dịch)
             </h2>
-            {reportData.monthTxs.length > 0 ? (
+            {reportData.periodTxs.length > 0 ? (
               <table className="w-full text-[11px] border-collapse border border-slate-200">
                 <thead>
                   <tr>
                     <th className="py-1.5 px-2 text-center border w-10">STT</th>
                     <th className="py-1.5 px-2 text-left border w-22">Ngày</th>
-                    <th className="py-1.5 px-2 text-left border">Danh mục</th>
+                    <th className="py-1.5 px-2 text-left border">Danh mục / Nguồn</th>
                     <th className="py-1.5 px-2 text-left border">Tài khoản</th>
                     <th className="py-1.5 px-2 text-left border">Ghi chú</th>
                     <th className="py-1.5 px-2 text-right border w-28">Số tiền</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {reportData.monthTxs.map((t, idx) => {
+                  {reportData.periodTxs.map((t, idx) => {
                     const catName =
                       t.type === 'transfer'
-                        ? 'Chuyển khoản'
-                        : catMap.get(t.categoryId || '')?.name || 'Khác';
+                        ? 'Chuyển khoản nội bộ'
+                        : resolveReportCategory(t, catMap).name;
                     const accName = accMap.get(t.accountId)?.name || '-';
                     return (
                       <tr key={t.id}>
@@ -763,7 +877,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               </table>
             ) : (
               <p className="text-xs print-text-soft italic py-3">
-                Chưa có giao dịch phát sinh nào trong tháng {monthDisplay}.
+                Chưa có giao dịch phát sinh nào trong {periodDisplay}.
               </p>
             )}
           </div>
@@ -772,7 +886,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
         {/* Footer signature note */}
         <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-3xs print-text-soft">
           <span>Báo cáo được tổng hợp tự động từ hệ thống MoneyFlow</span>
-          <span>Kỳ dữ liệu: {isAllTime ? 'Toàn bộ lịch sử' : `Tháng ${monthDisplay}`}</span>
+          <span>Kỳ dữ liệu: {periodDisplay}</span>
         </div>
       </div>
     </div>,

@@ -1,4 +1,4 @@
-import { Category } from '../types';
+import { Account, Category, Transaction } from '../types';
 
 /**
  * Đánh giá biểu thức tính toán số tiền trực tiếp (VD: "35k + 20k", "50000 + 45000", "120k * 2", "2tr - 500k")
@@ -272,4 +272,152 @@ export const POPULAR_AMOUNT_PRESETS = [
   { label: '500k', value: 500000 },
   { label: '1 Tr', value: 1000000 },
 ];
+
+export interface ResolvedReportCategory {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  isDebt: boolean;
+}
+
+/**
+ * Chuẩn hóa phân loại giao dịch cho Báo cáo:
+ * - Giữ nguyên danh mục người dùng chọn nếu có.
+ * - Tách riêng các giao dịch Sổ nợ / Cho vay / Thu hồi nợ / Đi vay / Trả nợ
+ *   thay vì gộp chung vào "Chi khác / Thu nhập khác".
+ */
+export function resolveReportCategory(
+  tx: Transaction,
+  catMap: Map<string, Category>
+): ResolvedReportCategory {
+  if (tx.categoryId) {
+    const cat = catMap.get(tx.categoryId);
+    if (cat) {
+      return {
+        id: cat.id,
+        name: cat.name,
+        color: cat.color || (tx.type === 'income' ? '#10B981' : '#94A3B8'),
+        icon: cat.icon || 'Tag',
+        isDebt: false,
+      };
+    }
+  }
+
+  const note = (tx.note || '').trim();
+  const isDebtOut =
+    tx.type === 'expense' &&
+    /^(Cho .+ mượn|Trả tiền \/ Xuất ví cho .+|Trả nợ cho .+)/i.test(note);
+  const isDebtIn =
+    tx.type === 'income' &&
+    /^(Vay từ .+|Nhận tiền từ .+|Thu hồi nợ từ .+)/i.test(note);
+
+  if (isDebtOut) {
+    return {
+      id: 'debt_out',
+      name: 'Sổ nợ: Cho vay / Trả nợ',
+      color: '#6366F1',
+      icon: 'HandCoins',
+      isDebt: true,
+    };
+  }
+
+  if (isDebtIn) {
+    return {
+      id: 'debt_in',
+      name: 'Sổ nợ: Thu nợ / Đi vay',
+      color: '#0EA5E9',
+      icon: 'HandCoins',
+      isDebt: true,
+    };
+  }
+
+  if (tx.type === 'income') {
+    return {
+      id: 'uncategorized_inc',
+      name: 'Thu nhập khác',
+      color: '#10B981',
+      icon: 'TrendingUp',
+      isDebt: false,
+    };
+  }
+
+  return {
+    id: 'uncategorized_exp',
+    name: 'Chi khác / Chưa phân loại',
+    color: '#94A3B8',
+    icon: 'Tag',
+    isDebt: false,
+  };
+}
+
+export interface WalletCashflowRow {
+  accountId: string;
+  name: string;
+  type: Account['type'];
+  bankName?: string;
+  currentBalance: number;
+  inflow: number;
+  outflow: number;
+  transferIn: number;
+  transferOut: number;
+  netChange: number;
+  txCount: number;
+}
+
+/**
+ * Tính dòng tiền Thu - Chi - Chuyển nội bộ theo từng Ví / Tài khoản trong kỳ.
+ */
+export function buildWalletCashflowSummary(
+  accounts: Account[],
+  transactions: Transaction[]
+): WalletCashflowRow[] {
+  const map = new Map<string, WalletCashflowRow>();
+
+  accounts.forEach((acc) => {
+    map.set(acc.id, {
+      accountId: acc.id,
+      name: acc.name,
+      type: acc.type,
+      bankName: acc.bankName,
+      currentBalance: acc.balance,
+      inflow: 0,
+      outflow: 0,
+      transferIn: 0,
+      transferOut: 0,
+      netChange: 0,
+      txCount: 0,
+    });
+  });
+
+  transactions.forEach((t) => {
+    const src = map.get(t.accountId);
+    if (t.type === 'income' && src) {
+      src.inflow += t.amount;
+      src.txCount += 1;
+    } else if (t.type === 'expense' && src) {
+      src.outflow += t.amount;
+      src.txCount += 1;
+    } else if (t.type === 'transfer') {
+      const fee = t.transferFee || 0;
+      if (src) {
+        src.transferOut += t.amount;
+        src.outflow += fee;
+        src.txCount += 1;
+      }
+      if (t.toAccountId) {
+        const dst = map.get(t.toAccountId);
+        if (dst) {
+          dst.transferIn += t.amount;
+          dst.txCount += 1;
+        }
+      }
+    }
+  });
+
+  return Array.from(map.values()).map((row) => ({
+    ...row,
+    netChange: row.inflow + row.transferIn - row.outflow - row.transferOut,
+  }));
+}
 

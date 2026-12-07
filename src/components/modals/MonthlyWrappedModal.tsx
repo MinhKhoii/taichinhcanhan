@@ -68,6 +68,8 @@ export const MonthlyWrappedModal: React.FC<MonthlyWrappedModalProps> = ({
         if (tx.paymentMethod) {
           methodMap[tx.paymentMethod] = (methodMap[tx.paymentMethod] || 0) + 1;
         }
+      } else if (tx.type === 'transfer' && (tx.transferFee || 0) > 0) {
+        expense += tx.transferFee || 0;
       }
     });
 

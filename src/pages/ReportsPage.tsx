@@ -38,9 +38,13 @@ import {
 import { formatVND, formatCompactVND, formatDateVN } from '../utils/formatters';
 import {
   exportComprehensiveReportToExcel,
-  exportMonthlyReportToExcel,
+  exportPeriodReportToExcel,
   exportTransactionsToCSV,
 } from '../utils/exportData';
+import {
+  buildWalletCashflowSummary,
+  resolveReportCategory,
+} from '../utils/transactionHelpers';
 import { DynamicIcon } from '../components/common/DynamicIcon';
 import { format, parse, subMonths, addMonths } from 'date-fns';
 import { MonthlyWrappedModal } from '../components/modals/MonthlyWrappedModal';
@@ -59,10 +63,12 @@ export const ReportsPage: React.FC = () => {
   } = useFinancial();
 
   const currentMonthStr = format(new Date(), 'yyyy-MM');
+  const currentYearStr = String(new Date().getFullYear());
   const [activeReportTab, setActiveReportTab] = useState<ReportTab>('overview');
   const [timeRangeMonths, setTimeRangeMonths] = useState<number>(6);
-  const [periodMode, setPeriodMode] = useState<'month' | 'all'>('month');
+  const [periodMode, setPeriodMode] = useState<'month' | 'year' | 'all'>('month');
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
+  const [selectedYear, setSelectedYear] = useState<string>(currentYearStr);
   const [isWrappedOpen, setIsWrappedOpen] = useState(false);
   const [printTargetMonth, setPrintTargetMonth] = useState<string | null>(null);
 
@@ -81,21 +87,47 @@ export const ReportsPage: React.FC = () => {
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [transactions, budgets, currentMonthStr]);
 
+  // All available years from transactions + budgets + current year (descending)
+  const availableYears = useMemo(() => {
+    const set = new Set<string>([currentYearStr]);
+    transactions.forEach((t) => {
+      if (t.date && t.date.length >= 4) set.add(t.date.slice(0, 4));
+    });
+    budgets.forEach((b) => {
+      if (b.month && b.month.length >= 4) set.add(b.month.slice(0, 4));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [transactions, budgets, currentYearStr]);
+
   const selectedMonthDate = useMemo(() => {
     const parsed = parse(selectedMonth, 'yyyy-MM', new Date());
     return isNaN(parsed.getTime()) ? new Date() : parsed;
   }, [selectedMonth]);
 
   const selectedMonthDisplay = format(selectedMonthDate, 'MM/yyyy');
-  const periodLabel = periodMode === 'month' ? `Tháng ${selectedMonthDisplay}` : 'Toàn bộ lịch sử';
+  const periodLabel =
+    periodMode === 'month'
+      ? `Tháng ${selectedMonthDisplay}`
+      : periodMode === 'year'
+      ? `Năm ${selectedYear}`
+      : 'Toàn bộ lịch sử';
+  const periodShortLabel =
+    periodMode === 'month'
+      ? `T${selectedMonthDisplay}`
+      : periodMode === 'year'
+      ? `Năm ${selectedYear}`
+      : 'Tất cả';
 
   // Filtered transactions for selected period
   const filteredTransactions = useMemo(() => {
     if (periodMode === 'month') {
       return transactions.filter((t) => t.date.startsWith(selectedMonth));
     }
+    if (periodMode === 'year') {
+      return transactions.filter((t) => t.date.startsWith(selectedYear));
+    }
     return transactions;
-  }, [transactions, periodMode, selectedMonth]);
+  }, [transactions, periodMode, selectedMonth, selectedYear]);
 
   // 1. Total Financial Health Metrics
   const totalWalletBalances = useMemo(
@@ -125,21 +157,36 @@ export const ReportsPage: React.FC = () => {
   const totalSavingsAll = totalIncomeAll - totalExpenseAll;
   const overallSavingsRate = totalIncomeAll > 0 ? Math.max(0, Math.round((totalSavingsAll / totalIncomeAll) * 100)) : 0;
 
-  // 2. Monthly Comparison Data (Dynamic 6 or 12 months ending at selected month when in month mode)
+  // 2. Monthly Comparison Data (12 months of selectedYear in year mode, or 6/12 months ending at anchor)
   const monthlyComparisonData = useMemo(() => {
     const monthsMap: Record<string, { month: string; display: string; income: number; expense: number; savings: number }> = {};
-    const anchorDate = periodMode === 'month' ? selectedMonthDate : new Date();
 
-    for (let i = timeRangeMonths - 1; i >= 0; i--) {
-      const d = subMonths(anchorDate, i);
-      const key = format(d, 'yyyy-MM');
-      monthsMap[key] = {
-        month: key,
-        display: `Tháng ${format(d, 'MM/yy')}`,
-        income: 0,
-        expense: 0,
-        savings: 0,
-      };
+    if (periodMode === 'year') {
+      for (let m = 1; m <= 12; m++) {
+        const mm = String(m).padStart(2, '0');
+        const key = `${selectedYear}-${mm}`;
+        monthsMap[key] = {
+          month: key,
+          display: `T${mm}/${selectedYear.slice(-2)}`,
+          income: 0,
+          expense: 0,
+          savings: 0,
+        };
+      }
+    } else {
+      const anchorDate = periodMode === 'month' ? selectedMonthDate : new Date();
+
+      for (let i = timeRangeMonths - 1; i >= 0; i--) {
+        const d = subMonths(anchorDate, i);
+        const key = format(d, 'yyyy-MM');
+        monthsMap[key] = {
+          month: key,
+          display: `Tháng ${format(d, 'MM/yy')}`,
+          income: 0,
+          expense: 0,
+          savings: 0,
+        };
+      }
     }
 
     transactions.forEach((t) => {
@@ -160,7 +207,7 @@ export const ReportsPage: React.FC = () => {
     });
 
     return Object.values(monthsMap);
-  }, [transactions, timeRangeMonths, periodMode, selectedMonthDate]);
+  }, [transactions, timeRangeMonths, periodMode, selectedMonthDate, selectedYear]);
 
   // 3. Month-over-Month Comparison with growth rates
   const momComparisonList = useMemo(() => {
@@ -177,14 +224,23 @@ export const ReportsPage: React.FC = () => {
     });
   }, [monthlyComparisonData]);
 
-  // 4. Category Expenses Breakdown (based on selected period)
+  // 4. Category Expenses Breakdown (separating Debt & Transfer fees)
   const categoryExpenses = useMemo(() => {
-    const expenseMap: Record<string, number> = {};
+    const expenseMap: Record<string, { id: string; name: string; color: string; icon: string; amount: number }> = {};
     filteredTransactions
       .filter((t) => t.type === 'expense')
       .forEach((t) => {
-        const catKey = t.categoryId || 'uncategorized';
-        expenseMap[catKey] = (expenseMap[catKey] || 0) + t.amount;
+        const resolved = resolveReportCategory(t, catMap);
+        if (!expenseMap[resolved.id]) {
+          expenseMap[resolved.id] = {
+            id: resolved.id,
+            name: resolved.name,
+            color: resolved.color,
+            icon: resolved.icon,
+            amount: 0,
+          };
+        }
+        expenseMap[resolved.id].amount += t.amount;
       });
 
     // Count transfer fees
@@ -192,58 +248,55 @@ export const ReportsPage: React.FC = () => {
       .filter((t) => t.type === 'transfer' && (t.transferFee || 0) > 0)
       .reduce((sum, t) => sum + (t.transferFee || 0), 0);
     if (totalTransferFees > 0) {
-      expenseMap['transfer_fees'] = totalTransferFees;
+      expenseMap['transfer_fees'] = {
+        id: 'transfer_fees',
+        name: 'Phí chuyển khoản ngân hàng',
+        color: '#F59E0B',
+        icon: 'Zap',
+        amount: totalTransferFees,
+      };
     }
 
-    const list = Object.entries(expenseMap).map(([cId, amount]) => {
-      if (cId === 'transfer_fees') {
-        return {
-          id: cId,
-          name: 'Phí chuyển khoản ngân hàng',
-          color: '#F59E0B',
-          icon: 'Zap',
-          amount,
-          percent: totalExpenseAll > 0 ? ((amount / totalExpenseAll) * 100).toFixed(1) : '0',
-        };
-      }
-      const cat = catMap.get(cId);
-      return {
-        id: cId,
-        name: cat?.name || (cId === 'uncategorized' ? 'Chi khác / Chưa phân loại' : 'Chưa phân loại'),
-        color: cat?.color || '#94A3B8',
-        icon: cat?.icon || 'Tag',
-        amount,
-        percent: totalExpenseAll > 0 ? ((amount / totalExpenseAll) * 100).toFixed(1) : '0',
-      };
-    });
-
-    return list.sort((a, b) => b.amount - a.amount);
+    return Object.values(expenseMap)
+      .map((item) => ({
+        ...item,
+        percent: totalExpenseAll > 0 ? ((item.amount / totalExpenseAll) * 100).toFixed(1) : '0',
+      }))
+      .sort((a, b) => b.amount - a.amount);
   }, [filteredTransactions, catMap, totalExpenseAll]);
 
-  // 5. Category Income Breakdown (Nguồn thu nhập theo kỳ)
+  // 5. Category Income Breakdown (separating Debt)
   const categoryIncomes = useMemo(() => {
-    const map: Record<string, number> = {};
+    const map: Record<string, { id: string; name: string; color: string; icon: string; amount: number }> = {};
     filteredTransactions
       .filter((t) => t.type === 'income')
       .forEach((t) => {
-        const catKey = t.categoryId || 'uncategorized';
-        map[catKey] = (map[catKey] || 0) + t.amount;
+        const resolved = resolveReportCategory(t, catMap);
+        if (!map[resolved.id]) {
+          map[resolved.id] = {
+            id: resolved.id,
+            name: resolved.name,
+            color: resolved.color,
+            icon: resolved.icon,
+            amount: 0,
+          };
+        }
+        map[resolved.id].amount += t.amount;
       });
 
-    const list = Object.entries(map).map(([cId, amount]) => {
-      const cat = catMap.get(cId);
-      return {
-        id: cId,
-        name: cat?.name || (cId === 'uncategorized' ? 'Thu nhập khác' : 'Chưa phân loại'),
-        color: cat?.color || '#10B981',
-        icon: cat?.icon || 'TrendingUp',
-        amount,
-        percent: totalIncomeAll > 0 ? ((amount / totalIncomeAll) * 100).toFixed(1) : '0',
-      };
-    });
-
-    return list.sort((a, b) => b.amount - a.amount);
+    return Object.values(map)
+      .map((item) => ({
+        ...item,
+        percent: totalIncomeAll > 0 ? ((item.amount / totalIncomeAll) * 100).toFixed(1) : '0',
+      }))
+      .sort((a, b) => b.amount - a.amount);
   }, [filteredTransactions, catMap, totalIncomeAll]);
+
+  // 5b. Wallet Cashflow Summary for selected period
+  const walletCashflow = useMemo(
+    () => buildWalletCashflowSummary(accounts, filteredTransactions),
+    [accounts, filteredTransactions]
+  );
 
   // 6. Top 10 Largest Expenses (theo kỳ đang xem)
   const top10Expenses = useMemo(() => {
@@ -316,7 +369,15 @@ export const ReportsPage: React.FC = () => {
           {/* Nút Xem & In / Lưu PDF */}
           <button
             type="button"
-            onClick={() => setPrintTargetMonth(periodMode === 'all' ? 'all' : selectedMonth)}
+            onClick={() =>
+              setPrintTargetMonth(
+                periodMode === 'all'
+                  ? 'all'
+                  : periodMode === 'year'
+                  ? `year:${selectedYear}`
+                  : selectedMonth
+              )
+            }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-xl shadow-md shadow-blue-500/20 transition-all whitespace-nowrap cursor-pointer"
             title="Mở bản tổng hợp A4 để in hoặc lưu PDF theo kỳ đang chọn"
           >
@@ -327,9 +388,19 @@ export const ReportsPage: React.FC = () => {
           <button
             onClick={() => {
               if (periodMode === 'month') {
-                exportMonthlyReportToExcel({
-                  monthKey: selectedMonth,
-                  monthDisplay: selectedMonthDisplay,
+                exportPeriodReportToExcel({
+                  periodKey: selectedMonth,
+                  periodDisplay: `Tháng ${selectedMonthDisplay}`,
+                  transactions,
+                  accounts,
+                  categories,
+                  budgets,
+                  totalTrueNetWorth,
+                });
+              } else if (periodMode === 'year') {
+                exportPeriodReportToExcel({
+                  periodKey: selectedYear,
+                  periodDisplay: `Năm ${selectedYear}`,
                   transactions,
                   accounts,
                   categories,
@@ -348,7 +419,13 @@ export const ReportsPage: React.FC = () => {
               }
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-xl shadow-md shadow-emerald-500/20 transition-all whitespace-nowrap cursor-pointer"
-            title={periodMode === 'month' ? `Xuất file Excel tháng ${selectedMonthDisplay}` : 'Xuất toàn bộ lịch sử ra Excel'}
+            title={
+              periodMode === 'month'
+                ? `Xuất file Excel tháng ${selectedMonthDisplay}`
+                : periodMode === 'year'
+                ? `Xuất file Excel năm ${selectedYear}`
+                : 'Xuất toàn bộ lịch sử ra Excel'
+            }
           >
             <FileSpreadsheet className="w-4 h-4 shrink-0" />
             <span>Xuất Excel</span>
@@ -362,6 +439,8 @@ export const ReportsPage: React.FC = () => {
                 accounts,
                 periodMode === 'month'
                   ? `MoneyFlow_Giao_Dich_${selectedMonth.replace('-', '_')}.csv`
+                  : periodMode === 'year'
+                  ? `MoneyFlow_Giao_Dich_Nam_${selectedYear}.csv`
                   : 'MoneyFlow_Giao_Dich.csv'
               )
             }
@@ -392,6 +471,17 @@ export const ReportsPage: React.FC = () => {
               }`}
             >
               Theo từng tháng
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('year')}
+              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                periodMode === 'year'
+                  ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Theo năm
             </button>
             <button
               type="button"
@@ -443,6 +533,41 @@ export const ReportsPage: React.FC = () => {
               </button>
             </div>
           )}
+
+          {periodMode === 'year' && (
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setSelectedYear(String(Number(selectedYear) - 1))}
+                className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                title="Năm trước"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(e.target.value)}
+                className="bg-transparent px-2 py-1 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden cursor-pointer"
+              >
+                {!availableYears.includes(selectedYear) && (
+                  <option value={selectedYear}>Năm {selectedYear}</option>
+                )}
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    Năm {y}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setSelectedYear(String(Number(selectedYear) + 1))}
+                className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                title="Năm sau"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="text-2xs text-slate-500 dark:text-slate-400 font-medium">
@@ -473,7 +598,7 @@ export const ReportsPage: React.FC = () => {
         {/* Card 2: Thu nhập */}
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-4.5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
           <span className="text-3xs font-semibold uppercase tracking-wider text-slate-500">
-            Tổng thu nhập ({periodMode === 'month' ? `T${selectedMonthDisplay}` : 'Tất cả'})
+            Tổng thu nhập ({periodShortLabel})
           </span>
           <div className="mt-2.5">
             <h3 className="text-lg font-black text-emerald-600 tracking-tight">
@@ -486,7 +611,7 @@ export const ReportsPage: React.FC = () => {
         {/* Card 3: Chi tiêu */}
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-4.5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
           <span className="text-3xs font-semibold uppercase tracking-wider text-slate-500">
-            Tổng chi tiêu ({periodMode === 'month' ? `T${selectedMonthDisplay}` : 'Tất cả'})
+            Tổng chi tiêu ({periodShortLabel})
           </span>
           <div className="mt-2.5">
             <h3 className="text-lg font-black text-rose-600 tracking-tight">
@@ -615,37 +740,43 @@ export const ReportsPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
-                  Biểu đồ so sánh Thu nhập - Chi tiêu ({timeRangeMonths} tháng gần nhất)
+                  Biểu đồ so sánh Thu nhập - Chi tiêu (
+                  {periodMode === 'year'
+                    ? `12 tháng năm ${selectedYear}`
+                    : `${timeRangeMonths} tháng gần nhất`}
+                  )
                 </h3>
                 <p className="text-xs text-slate-400">
                   Quan sát xu hướng tương quan thu chi để kiểm soát mức độ tích lũy hàng tháng
                 </p>
               </div>
 
-              <div className="flex items-center space-x-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setTimeRangeMonths(6)}
-                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                    timeRangeMonths === 6
-                      ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  6 tháng
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTimeRangeMonths(12)}
-                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                    timeRangeMonths === 12
-                      ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  12 tháng
-                </button>
-              </div>
+              {periodMode !== 'year' && (
+                <div className="flex items-center space-x-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setTimeRangeMonths(6)}
+                    className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      timeRangeMonths === 6
+                        ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    6 tháng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTimeRangeMonths(12)}
+                    className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      timeRangeMonths === 12
+                        ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    12 tháng
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="h-80 w-full pt-4">
@@ -713,6 +844,71 @@ export const ReportsPage: React.FC = () => {
               </ResponsiveContainer>
             </div>
           </div>
+
+          {/* Wallet Cashflow Summary */}
+          {walletCashflow.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800 mb-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
+                    Dòng tiền theo từng Ví / Tài khoản ({periodLabel})
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Theo dõi luồng tiền thu vào, chi ra, chuyển nội bộ và số dư hiện tại của từng ví
+                  </p>
+                </div>
+                <span className="text-xs font-bold text-blue-600 dark:text-blue-400">
+                  Tài sản ròng thực tế: {formatVND(totalTrueNetWorth)}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-100 dark:border-slate-700">
+                    <tr>
+                      <th className="py-2.5 px-3">Ví / Tài khoản</th>
+                      <th className="py-2.5 px-3 text-right">Thu vào</th>
+                      <th className="py-2.5 px-3 text-right">Chi ra</th>
+                      <th className="py-2.5 px-3 text-right">Chuyển ròng</th>
+                      <th className="py-2.5 px-3 text-right">Biến động kỳ</th>
+                      <th className="py-2.5 px-3 text-right">Số dư hiện tại</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {walletCashflow.map((w) => {
+                      const netTransfer = w.transferIn - w.transferOut;
+                      return (
+                        <tr key={w.accountId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50">
+                          <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">
+                            {w.name}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-emerald-600 font-semibold">
+                            +{formatVND(w.inflow)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-rose-600 font-semibold">
+                            -{formatVND(w.outflow)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-slate-600 dark:text-slate-300 font-medium">
+                            {netTransfer !== 0 ? formatVND(netTransfer, true) : '-'}
+                          </td>
+                          <td
+                            className={`py-2.5 px-3 text-right font-bold ${
+                              w.netChange >= 0 ? 'text-blue-600' : 'text-rose-600'
+                            }`}
+                          >
+                            {formatVND(w.netChange, true)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-black text-slate-900 dark:text-slate-100">
+                            {formatVND(w.currentBalance)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1130,7 +1326,7 @@ export const ReportsPage: React.FC = () => {
           {top10Expenses.length > 0 ? (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {top10Expenses.map((t, idx) => {
-                const cat = catMap.get(t.categoryId || '');
+                const resolvedCat = resolveReportCategory(t, catMap);
                 const acc = accMap.get(t.accountId);
                 return (
                   <div
@@ -1143,10 +1339,10 @@ export const ReportsPage: React.FC = () => {
                       </div>
                       <div>
                         <h4 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
-                          {t.note || cat?.name || 'Chi tiêu lớn'}
+                          {t.note || resolvedCat.name || 'Chi tiêu lớn'}
                         </h4>
                         <p className="text-2xs text-slate-400">
-                          {formatDateVN(t.date)} • {cat?.name} • {acc?.name}
+                          {formatDateVN(t.date)} • {resolvedCat.name} • {acc?.name || '-'}
                         </p>
                       </div>
                     </div>
@@ -1179,6 +1375,7 @@ export const ReportsPage: React.FC = () => {
         onClose={() => setPrintTargetMonth(null)}
         initialMonth={printTargetMonth || selectedMonth}
         availableMonths={availableMonths}
+        availableYears={availableYears}
       />
     </div>
   );
