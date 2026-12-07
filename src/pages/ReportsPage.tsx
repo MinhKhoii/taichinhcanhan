@@ -291,62 +291,38 @@ export const ReportsPage: React.FC = () => {
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
       {/* Header & Export Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-100 tracking-tight">
             Báo cáo & Phân tích tài chính
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Phân tích số liệu dòng tiền, xu hướng thu chi và đánh giá sức khỏe tài chính toàn diện
+            Phân tích dòng tiền, xu hướng thu chi và tổng hợp báo cáo định kỳ
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 flex-wrap gap-y-2">
-          {/* Nút Xem & In / Lưu PDF báo cáo tháng */}
-          <button
-            type="button"
-            onClick={() => setPrintTargetMonth(selectedMonth)}
-            className="flex items-center space-x-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-xl shadow-md shadow-blue-500/20 transition-all cursor-pointer"
-            title="Mở bản tổng hợp A4 để in hoặc lưu PDF"
-          >
-            <Printer className="w-4 h-4" />
-            <span>In / Lưu PDF tháng {selectedMonthDisplay}</span>
-          </button>
-
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           {/* Button Xem Wrapped */}
           <button
             type="button"
             onClick={() => setIsWrappedOpen(true)}
-            className="flex items-center space-x-1.5 px-3.5 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-900 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
-            title="Xem báo cáo tổng kết tháng phong cách Wrapped"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-900 rounded-xl text-xs font-bold transition-all shadow-xs whitespace-nowrap cursor-pointer"
+            title={`Xem báo cáo tổng kết Tháng ${selectedMonthDisplay} phong cách Wrapped`}
           >
             <span>🎁</span>
-            <span>Wrapped {format(selectedMonthDate, 'MM/yy')}</span>
+            <span>Wrapped</span>
           </button>
 
-          {/* Filter Range cho biểu đồ xu hướng */}
-          <div className="flex items-center space-x-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold">
-            <button
-              onClick={() => setTimeRangeMonths(6)}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                timeRangeMonths === 6
-                  ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              6 tháng
-            </button>
-            <button
-              onClick={() => setTimeRangeMonths(12)}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                timeRangeMonths === 12
-                  ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              12 tháng
-            </button>
-          </div>
+          {/* Nút Xem & In / Lưu PDF */}
+          <button
+            type="button"
+            onClick={() => setPrintTargetMonth(periodMode === 'all' ? 'all' : selectedMonth)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-xl shadow-md shadow-blue-500/20 transition-all whitespace-nowrap cursor-pointer"
+            title="Mở bản tổng hợp A4 để in hoặc lưu PDF theo kỳ đang chọn"
+          >
+            <Printer className="w-4 h-4 shrink-0" />
+            <span>In / Lưu PDF</span>
+          </button>
 
           <button
             onClick={() => {
@@ -371,10 +347,11 @@ export const ReportsPage: React.FC = () => {
                 );
               }
             }}
-            className="flex items-center space-x-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-xl shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-xl shadow-md shadow-emerald-500/20 transition-all whitespace-nowrap cursor-pointer"
+            title={periodMode === 'month' ? `Xuất file Excel tháng ${selectedMonthDisplay}` : 'Xuất toàn bộ lịch sử ra Excel'}
           >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>{periodMode === 'month' ? `Excel T${selectedMonthDisplay}` : 'Xuất toàn bộ Excel'}</span>
+            <FileSpreadsheet className="w-4 h-4 shrink-0" />
+            <span>Xuất Excel</span>
           </button>
 
           <button
@@ -388,9 +365,9 @@ export const ReportsPage: React.FC = () => {
                   : 'MoneyFlow_Giao_Dich.csv'
               )
             }
-            className="flex items-center space-x-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Download className="w-4 h-4 text-blue-600" />
+            <Download className="w-4 h-4 text-blue-600 shrink-0" />
             <span>CSV</span>
           </button>
         </div>
@@ -539,13 +516,23 @@ export const ReportsPage: React.FC = () => {
           </span>
           <div className="mt-2.5">
             <div className="flex items-center space-x-2">
-              <h3 className="text-lg font-black text-blue-600 tracking-tight">
-                {overallSavingsRate}%
+              <h3
+                className={`text-lg font-black tracking-tight ${
+                  overallSavingsRate < 0 ? 'text-rose-600' : 'text-blue-600'
+                }`}
+              >
+                {overallSavingsRate.toLocaleString('vi-VN')}%
               </h3>
-              <span className={`text-3xs px-2 py-0.5 rounded-full font-bold ${
-                overallSavingsRate >= 20 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
-              }`}>
-                {overallSavingsRate >= 20 ? 'Chuẩn' : 'Cần tăng'}
+              <span
+                className={`text-3xs px-2 py-0.5 rounded-full font-bold ${
+                  overallSavingsRate >= 20
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : overallSavingsRate < 0
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-amber-100 text-amber-700'
+                }`}
+              >
+                {overallSavingsRate >= 20 ? 'Chuẩn' : overallSavingsRate < 0 ? 'Chi > Thu' : 'Cần tăng'}
               </span>
             </div>
             <p className="text-3xs text-slate-400 mt-0.5">
@@ -625,7 +612,7 @@ export const ReportsPage: React.FC = () => {
       {activeReportTab === 'overview' && (
         <div className="space-y-6">
           <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
                   Biểu đồ so sánh Thu nhập - Chi tiêu ({timeRangeMonths} tháng gần nhất)
@@ -633,6 +620,31 @@ export const ReportsPage: React.FC = () => {
                 <p className="text-xs text-slate-400">
                   Quan sát xu hướng tương quan thu chi để kiểm soát mức độ tích lũy hàng tháng
                 </p>
+              </div>
+
+              <div className="flex items-center space-x-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTimeRangeMonths(6)}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    timeRangeMonths === 6
+                      ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  6 tháng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTimeRangeMonths(12)}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    timeRangeMonths === 12
+                      ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  12 tháng
+                </button>
               </div>
             </div>
 
