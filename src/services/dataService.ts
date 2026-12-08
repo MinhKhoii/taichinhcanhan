@@ -283,18 +283,27 @@ export class DataService {
         db.transactions = db.transactions.filter((t) => t.note?.trim().toLowerCase() !== 'thay dầu xe máy');
       }
 
-      // Xóa bản ghi lương cứng trùng lặp (giữ lại 1 bản ghi duy nhất)
-      const salaryTxs = db.transactions.filter(
-        (t) => t.note?.includes('Lương cứng hàng tháng') || t.categoryId === 'cat_inc_salary'
-      );
-      if (salaryTxs.length > 1) {
-        const keepId = salaryTxs[salaryTxs.length - 1].id;
-        db.transactions = db.transactions.filter((t) => {
-          if (t.note?.includes('Lương cứng hàng tháng') || t.categoryId === 'cat_inc_salary') {
-            return t.id === keepId;
+      // Chỉ lọc trùng các giao dịch lương tự động TRONG CÙNG MỘT THÁNG
+      // (Tuyệt đối không xóa lương của các tháng khác nhau hoặc giao dịch lương nhập tay)
+      const seenAutoSalaryMonths = new Set<string>();
+      const duplicateSalaryIds = new Set<string>();
+      for (const t of db.transactions) {
+        const isAutoSalary =
+          t.type === 'income' &&
+          t.note?.startsWith('[Tự động]') &&
+          (Boolean(t.recurringItemId) || t.note?.includes('Lương cứng hàng tháng'));
+        if (isAutoSalary) {
+          const monthKey = (t.date || '').slice(0, 7);
+          const dedupKey = `${t.note?.trim() || t.recurringItemId}_${monthKey}`;
+          if (seenAutoSalaryMonths.has(dedupKey)) {
+            duplicateSalaryIds.add(t.id);
+          } else {
+            seenAutoSalaryMonths.add(dedupKey);
           }
-          return true;
-        });
+        }
+      }
+      if (duplicateSalaryIds.size > 0) {
+        db.transactions = db.transactions.filter((t) => !duplicateSalaryIds.has(t.id));
       }
 
       // Xóa bản ghi thưởng / thu nhập thêm tạm thời
@@ -817,12 +826,27 @@ export class DataService {
     return updatedTx;
   }
 
-  public deleteTransaction(id: string, options?: { revertBalance?: boolean }): void {
+  public deleteTransaction(
+    id: string,
+    options?: { revertBalance?: boolean; fromRecurringSync?: boolean }
+  ): void {
     const index = this.db.transactions.findIndex((t) => t.id === id);
     if (index === -1) throw new Error('Transaction not found');
 
     const tx = this.db.transactions[index];
     const revertBalance = options?.revertBalance !== undefined ? options.revertBalance : true;
+
+    // Nếu người dùng chủ động xóa giao dịch định kỳ, ghi nhận tháng đó để hệ thống không tự tạo lại
+    if (!options?.fromRecurringSync && tx.recurringItemId && this.db.recurringItems) {
+      const recurItem = this.db.recurringItems.find((r) => r.id === tx.recurringItemId);
+      const txMonth = (tx.date || '').slice(0, 7);
+      if (recurItem && txMonth) {
+        if (!recurItem.manuallyDeletedMonths) recurItem.manuallyDeletedMonths = [];
+        if (!recurItem.manuallyDeletedMonths.includes(txMonth)) {
+          recurItem.manuallyDeletedMonths.push(txMonth);
+        }
+      }
+    }
 
     // Reverse balance only if revertBalance is true
     if (revertBalance) {
@@ -1784,9 +1808,12 @@ export class DataService {
                 recurringItemId: targetItem.id,
               });
             } else {
-              this.deleteTransaction(existingTx.id);
+              this.deleteTransaction(existingTx.id, { revertBalance: true, fromRecurringSync: true });
             }
           } else if (targetItem.isActive) {
+            targetItem.manuallyDeletedMonths = (targetItem.manuallyDeletedMonths || []).filter(
+              (m) => m !== currentYearMonth
+            );
             const txDay = Math.min(targetItem.dayOfMonth, 28);
             const txDate = `${currentYearMonth}-${String(txDay).padStart(2, '0')}`;
             this.createTransaction({
@@ -1916,7 +1943,7 @@ export class DataService {
         return matchMonth && (matchId || matchNote);
       });
       if (existingTx) {
-        this.deleteTransaction(existingTx.id);
+        this.deleteTransaction(existingTx.id, { revertBalance: true, fromRecurringSync: true });
       }
     }
 
@@ -1947,9 +1974,12 @@ export class DataService {
 
       if (!item.isActive && existingTx) {
         // Tắt thì hoàn trả giao dịch tháng này
-        this.deleteTransaction(existingTx.id);
+        this.deleteTransaction(existingTx.id, { revertBalance: true, fromRecurringSync: true });
       } else if (item.isActive && !existingTx) {
         // Bật lại thì tạo giao dịch cho tháng này
+        item.manuallyDeletedMonths = (item.manuallyDeletedMonths || []).filter(
+          (m) => m !== currentYearMonth
+        );
         const txDay = Math.min(item.dayOfMonth, 28);
         const txDate = `${currentYearMonth}-${String(txDay).padStart(2, '0')}`;
         this.createTransaction({
@@ -1998,6 +2028,10 @@ export class DataService {
         const txDay = Math.min(item.dayOfMonth, 28);
         const txDate = `${currentYearMonth}-${String(txDay).padStart(2, '0')}`;
 
+        item.manuallyDeletedMonths = (item.manuallyDeletedMonths || []).filter(
+          (m) => m !== currentYearMonth
+        );
+
         this.createTransaction({
           type: item.type,
           amount: item.amount,
@@ -2019,6 +2053,41 @@ export class DataService {
           'goal_milestone',
           'transactions'
         );
+      } else if (
+        item.lastProcessedMonth === currentYearMonth &&
+        !item.manuallyDeletedMonths?.includes(currentYearMonth)
+      ) {
+        // Khôi phục bản ghi giao dịch nếu tháng này đã được xử lý & có thông báo
+        // nhưng bản ghi giao dịch bị thiếu (do lỗi lọc trùng cũ), đồng thời giữ nguyên số dư ví
+        const targetMonthLabel = `tháng ${today.getMonth() + 1}/${today.getFullYear()}`;
+        const hasMonthNotif = (this.db.notifications || []).some(
+          (n) =>
+            n.title?.includes('lương định kỳ') &&
+            n.message?.includes(`(${item.name})`) &&
+            n.message?.includes(targetMonthLabel)
+        );
+        if (hasMonthNotif) {
+          const txDay = Math.min(item.dayOfMonth, 28);
+          const txDate = `${currentYearMonth}-${String(txDay).padStart(2, '0')}`;
+          const nowIso = new Date().toISOString();
+          const restoredTx: Transaction = {
+            id: `tx_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+            userId: this.db.user.id,
+            type: item.type,
+            amount: item.amount,
+            accountId: item.accountId,
+            categoryId: item.categoryId,
+            date: txDate,
+            paymentMethod: item.paymentMethod,
+            note: `[Tự động] ${item.name}`,
+            recurringItemId: item.id,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+          this.db.transactions.unshift(restoredTx);
+          this.recalculateAccountBalances(false);
+          processedCount++;
+        }
       }
     });
 

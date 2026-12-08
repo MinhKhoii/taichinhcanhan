@@ -141,6 +141,7 @@ export interface RecurringItem {
   paymentMethod: PaymentMethod;
   isActive: boolean;
   lastProcessedMonth?: string; // YYYY-MM
+  manuallyDeletedMonths?: string[]; // YYYY-MM đã bị người dùng tự tay xóa
   createdAt: string;
   updatedAt: string;
 }
