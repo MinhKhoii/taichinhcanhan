@@ -25,6 +25,9 @@ import {
 } from './seedData';
 
 const STORAGE_KEY = 'moneyflow_app_state_v1';
+const DEMO_SEED_DEBT_MAP = new Map(
+  initialDebts.map((d) => [d.id, { personName: d.personName, createdAt: d.createdAt }])
+);
 
 export interface AppDatabase {
   user: User;
@@ -87,7 +90,7 @@ export class DataService {
                 if (parsedLegacy.transactions && parsedLegacy.transactions.length > 0) {
                   parsed.transactions = parsedLegacy.transactions;
                   parsed.accounts = parsedLegacy.accounts;
-                  parsed.debts = parsedLegacy.debts || initialDebts;
+                  parsed.debts = parsedLegacy.debts || [];
                   parsed.savingsGoals = parsedLegacy.savingsGoals || [];
                   parsed.recurringItems = parsedLegacy.recurringItems || [];
                   parsed.budgets = parsedLegacy.budgets || [];
@@ -97,7 +100,7 @@ export class DataService {
           }
 
           if (!parsed.recurringItems) parsed.recurringItems = [];
-          if (!parsed.debts) parsed.debts = initialDebts;
+          if (!parsed.debts) parsed.debts = [];
           if (this.healAccountsState(parsed)) {
             localStorage.setItem(key, JSON.stringify(parsed));
           }
@@ -114,7 +117,7 @@ export class DataService {
           const parsed = JSON.parse(legacy);
           if (parsed.transactions && parsed.accounts) {
             if (!parsed.recurringItems) parsed.recurringItems = [];
-            if (!parsed.debts) parsed.debts = initialDebts;
+            if (!parsed.debts) parsed.debts = [];
             parsed.user.email = 'minhkhoj2002@gmail.com';
             parsed.user.fullName = userFullName || 'Khôi';
             if (this.healAccountsState(parsed)) {
@@ -127,7 +130,9 @@ export class DataService {
           }
         }
 
-        // If no legacy, initialize Khôi with full rich initial data
+        // Khi đăng nhập trên trình duyệt / thiết bị mới có Cloud, khởi tạo trạng thái sạch
+        // và chờ initCloudSync/pullFromSupabase tải dữ liệu thật về, tuyệt đối không bơm dữ liệu mẫu (nhất là Sổ nợ giả)
+        const useCleanCloudBootstrap = isSupabaseConfigured && Boolean(supabase);
         const khoiFullState: AppDatabase = {
           user: {
             id: 'usr_khoi_primary',
@@ -139,18 +144,23 @@ export class DataService {
             fontSize: 'medium',
             createdAt: '2026-09-01T00:00:00.000Z',
           },
-          accounts: initialAccounts,
+          accounts: useCleanCloudBootstrap ? [] : initialAccounts,
           categories: initialCategories,
-          transactions: initialTransactions,
-          budgets: initialBudgets,
-          savingsGoals: initialSavingsGoals,
-          notifications: initialNotifications,
+          transactions: useCleanCloudBootstrap ? [] : initialTransactions,
+          budgets: useCleanCloudBootstrap ? [] : initialBudgets,
+          savingsGoals: useCleanCloudBootstrap ? [] : initialSavingsGoals,
+          notifications: useCleanCloudBootstrap ? [] : initialNotifications,
           recurringItems: [],
-          debts: initialDebts,
+          debts: [],
         };
         this.db = khoiFullState;
-        this.saveState();
-        this.notifyListeners();
+        if (useCleanCloudBootstrap) {
+          this.isCloudInitialCheckDone = false;
+          this.notifyListeners();
+        } else {
+          this.saveState();
+          this.notifyListeners();
+        }
         return this.db;
       }
     } catch (e) {
@@ -228,6 +238,37 @@ export class DataService {
     if (!db || !db.accounts) return false;
     let changed = false;
     const todayStr = getLocalDateString();
+
+    // 1.0 Loại bỏ các khoản nợ mẫu (seedData initialDebts) vô tình bị bơm vào tài khoản thật khi đăng nhập thiết bị mới
+    let allowDemoSeed = false;
+    try {
+      allowDemoSeed = localStorage.getItem('moneyflow_allow_demo_seed') === 'true';
+    } catch {}
+    if (!allowDemoSeed && db.debts && db.debts.length > 0) {
+      const removedSeedDebtIds: string[] = [];
+      db.debts = db.debts.filter((d) => {
+        const seedMatch = DEMO_SEED_DEBT_MAP.get(d.id);
+        const isUntouchedSeedDebt =
+          Boolean(seedMatch) &&
+          d.userId === 'usr_default' &&
+          d.personName === seedMatch!.personName &&
+          d.createdAt === seedMatch!.createdAt;
+        if (isUntouchedSeedDebt) {
+          removedSeedDebtIds.push(d.id);
+          return false;
+        }
+        return true;
+      });
+      if (removedSeedDebtIds.length > 0) {
+        changed = true;
+        if (!db.deletedDebtIds) db.deletedDebtIds = [];
+        for (const id of removedSeedDebtIds) {
+          if (!db.deletedDebtIds.includes(id)) {
+            db.deletedDebtIds.push(id);
+          }
+        }
+      }
+    }
 
     // 1. Kiểm tra và loại bỏ triệt để các giao dịch cấn trừ tự động bị kích hoạt lỗi trước đây (nếu có)
     if (db.transactions && db.transactions.length > 0) {
@@ -425,7 +466,7 @@ export class DataService {
         const parsed = JSON.parse(saved);
         if (parsed.transactions && parsed.accounts && parsed.categories) {
           if (!parsed.recurringItems) parsed.recurringItems = [];
-          if (!parsed.debts) parsed.debts = initialDebts;
+          if (!parsed.debts) parsed.debts = [];
           if (parsed.user) {
             if (parsed.user.autoOffsetNegative === undefined) {
               parsed.user.autoOffsetNegative = true;
@@ -454,7 +495,7 @@ export class DataService {
         const parsed = JSON.parse(legacy);
         if (parsed.transactions && parsed.accounts && parsed.categories) {
           if (!parsed.recurringItems) parsed.recurringItems = [];
-          if (!parsed.debts) parsed.debts = initialDebts;
+          if (!parsed.debts) parsed.debts = [];
           if (this.healAccountsState(parsed)) {
             localStorage.setItem(key, JSON.stringify(parsed));
           }
@@ -465,7 +506,7 @@ export class DataService {
       console.error('Failed to load local MoneyFlow state:', e);
     }
 
-    // Default seed data
+    // Default clean fallback state (no fake demo debts)
     return {
       user: initialUser,
       accounts: initialAccounts,
@@ -475,7 +516,7 @@ export class DataService {
       savingsGoals: initialSavingsGoals,
       notifications: initialNotifications,
       recurringItems: [],
-      debts: initialDebts,
+      debts: [],
     };
   }
 
@@ -1479,7 +1520,7 @@ export class DataService {
           deletedGoalIds: Array.from(allDeletedGoals).slice(-100),
         };
 
-        this.healAccountsState(this.db);
+        const healed = this.healAccountsState(this.db);
         this.recalculateAccountBalances(false);
 
         const key = this.getStorageKey();
@@ -1493,9 +1534,16 @@ export class DataService {
         const syncTime = data.updated_at || new Date().toISOString();
         localStorage.setItem('moneyflow_last_local_updated_at', syncTime);
         localStorage.setItem('moneyflow_last_cloud_sync_at', syncTime);
+        this.isCloudInitialCheckDone = true;
 
-        // Nếu máy này có nhiều giao dịch hơn Cloud sau khi hợp nhất, đẩy ngược bản mới nhất lên Cloud
-        if (mergedTransactions.length > (cloudDb.transactions?.length || 0)) {
+        // Nếu máy này có dữ liệu mới hơn Cloud hoặc vừa dọn dữ liệu mẫu thừa, đẩy ngược bản sạch mới nhất lên Cloud
+        const hasLocalAdditionsOrHeal =
+          mergedTransactions.length > (cloudDb.transactions?.length || 0) ||
+          mergedDebts.length > (cloudDb.debts?.length || 0) ||
+          mergedGoals.length > (cloudDb.savingsGoals?.length || 0) ||
+          mergedRecurring.length > (cloudDb.recurringItems?.length || 0) ||
+          healed;
+        if (hasLocalAdditionsOrHeal) {
           this.triggerAutoCloudSync();
         }
 
@@ -1691,6 +1739,9 @@ export class DataService {
   }
 
   public resetToDefaultSeedData(): void {
+    try {
+      localStorage.setItem('moneyflow_allow_demo_seed', 'true');
+    } catch {}
     this.db = {
       user: initialUser,
       accounts: initialAccounts,
@@ -1706,6 +1757,9 @@ export class DataService {
   }
 
   public clearAllData(): void {
+    try {
+      localStorage.removeItem('moneyflow_allow_demo_seed');
+    } catch {}
     this.db = {
       user: {
         ...initialUser,
@@ -1755,6 +1809,9 @@ export class DataService {
       ],
       recurringItems: [],
       debts: [],
+      deletedTransactionIds: initialTransactions.map((t) => t.id),
+      deletedGoalIds: initialSavingsGoals.map((g) => g.id),
+      deletedDebtIds: initialDebts.map((d) => d.id),
     };
     this.saveState();
   }
@@ -2294,6 +2351,9 @@ export class DataService {
       updatedAt: new Date().toISOString(),
     };
 
+    if (!this.db.debts) this.db.debts = [];
+    this.db.debts.unshift(newDebt);
+
     // Determine balance action:
     // If balanceAction is explicitly provided, respect it.
     // Otherwise fallback to legacy syncAccount boolean.
@@ -2333,8 +2393,6 @@ export class DataService {
       }
     }
 
-    if (!this.db.debts) this.db.debts = [];
-    this.db.debts.unshift(newDebt);
     this.saveState();
     return newDebt;
   }

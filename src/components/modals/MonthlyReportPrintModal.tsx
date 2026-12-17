@@ -320,19 +320,19 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
 
   return createPortal(
     <div
-      className="print-portal-root fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-xs p-0 sm:p-6 flex flex-col items-center animate-in fade-in duration-200"
+      className="print-portal-root fixed inset-0 z-50 overflow-y-auto overflow-x-hidden bg-slate-900/75 backdrop-blur-xs p-0 sm:p-6 flex flex-col items-center animate-in fade-in duration-200"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       {/* Floating Control Toolbar (Hidden during Print / PDF Export) */}
-      <div className="no-print sticky top-0 z-20 w-full max-w-4xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 sm:rounded-2xl shadow-lg px-4 py-3 mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1">
+      <div className="no-print sticky top-0 z-20 w-full max-w-4xl bg-white dark:bg-slate-900 border-b sm:border border-slate-200 dark:border-slate-700 sm:rounded-2xl shadow-lg px-3 py-2.5 sm:px-4 sm:py-3 mb-2 sm:mb-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 flex-wrap min-w-0 w-full sm:w-auto">
+          <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 max-w-full">
             <button
               type="button"
               onClick={handlePrevPeriod}
-              className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+              className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
               title="Kỳ trước"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -340,7 +340,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             <select
               value={selectedPeriod}
               onChange={(e) => setSelectedPeriod(e.target.value)}
-              className="bg-transparent px-2 py-1 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden cursor-pointer"
+              className="min-w-0 max-w-[165px] sm:max-w-none bg-transparent px-1.5 sm:px-2 py-1 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden cursor-pointer truncate"
             >
               <option value="all">Toàn bộ lịch sử</option>
               {availableYears.map((y) => (
@@ -416,7 +416,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -468,15 +468,15 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
       </div>
 
       {/* A4 Printable Sheet */}
-      <div className="print-sheet print-paper w-full max-w-4xl rounded-none sm:rounded-2xl shadow-2xl border border-slate-200 p-6 sm:p-10 space-y-6 mb-8">
+      <div className="print-sheet print-paper w-full max-w-4xl min-w-0 overflow-hidden sm:overflow-visible rounded-none sm:rounded-2xl shadow-2xl border border-slate-200 p-3.5 sm:p-10 space-y-5 sm:space-y-6 mb-8 box-border">
         {/* Document Header */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b-2 border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <TrendingUp className="w-6 h-6" />
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b-2 border-slate-800">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h1 className="text-xl font-black tracking-tight print-text-dark">
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-xl font-black tracking-tight print-text-dark break-words">
                 {isAllTime
                   ? 'BÁO CÁO TÀI CHÍNH TỔNG HỢP (TOÀN BỘ LỊCH SỬ)'
                   : `BÁO CÁO TÀI CHÍNH ${periodDisplay.toUpperCase()}`}
@@ -503,12 +503,12 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
         </div>
 
         {/* Section 1: 4 Summary KPI Cards */}
-        <div className="print-avoid-break grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="print-card p-3.5 rounded-xl border border-slate-200">
+        <div className="print-avoid-break grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="print-card p-2.5 sm:p-3.5 rounded-xl border border-slate-200 min-w-0">
             <div className="text-2xs font-bold uppercase tracking-wider print-text-soft">
               Tổng thu nhập
             </div>
-            <div className="text-base sm:text-lg font-black text-emerald-700 mt-1">
+            <div className="text-sm sm:text-lg font-black text-emerald-700 mt-1 break-words">
               +{fmtMoney(reportData.current.income)}
             </div>
             <div className="text-3xs print-text-soft mt-1">
@@ -520,11 +520,11 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             </div>
           </div>
 
-          <div className="print-card p-3.5 rounded-xl border border-slate-200">
+          <div className="print-card p-2.5 sm:p-3.5 rounded-xl border border-slate-200 min-w-0">
             <div className="text-2xs font-bold uppercase tracking-wider print-text-soft">
               Tổng chi tiêu
             </div>
-            <div className="text-base sm:text-lg font-black text-rose-700 mt-1">
+            <div className="text-sm sm:text-lg font-black text-rose-700 mt-1 break-words">
               -{fmtMoney(reportData.current.expense)}
             </div>
             <div className="text-3xs print-text-soft mt-1">
@@ -536,12 +536,12 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             </div>
           </div>
 
-          <div className="print-card p-3.5 rounded-xl border border-slate-200">
+          <div className="print-card p-2.5 sm:p-3.5 rounded-xl border border-slate-200 min-w-0">
             <div className="text-2xs font-bold uppercase tracking-wider print-text-soft">
               Chênh lệch tích lũy
             </div>
             <div
-              className={`text-base sm:text-lg font-black mt-1 ${
+              className={`text-sm sm:text-lg font-black mt-1 break-words ${
                 reportData.current.savings >= 0 ? 'text-blue-700' : 'text-rose-700'
               }`}
             >
@@ -550,11 +550,11 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             <div className="text-3xs print-text-soft mt-1">Thu nhập trừ chi tiêu</div>
           </div>
 
-          <div className="print-card p-3.5 rounded-xl border border-slate-200">
+          <div className="print-card p-2.5 sm:p-3.5 rounded-xl border border-slate-200 min-w-0">
             <div className="text-2xs font-bold uppercase tracking-wider print-text-soft">
               Tỷ lệ tiết kiệm
             </div>
-            <div className="text-base sm:text-lg font-black print-text-dark mt-1">
+            <div className="text-sm sm:text-lg font-black print-text-dark mt-1">
               {reportData.savingRate}%
             </div>
             <div className="text-3xs print-text-soft mt-1">
@@ -575,34 +575,36 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               I. Cơ cấu Chi tiêu theo Danh mục
             </h2>
             {reportData.expenseBreakdown.length > 0 ? (
-              <table className="w-full text-xs border-collapse border border-slate-200">
-                <thead>
-                  <tr>
-                    <th className="py-2 px-2.5 text-left border">Danh mục</th>
-                    <th className="py-2 px-2 text-center border w-14">Lượt</th>
-                    <th className="py-2 px-2.5 text-right border">Số tiền</th>
-                    <th className="py-2 px-2 text-right border w-14">%</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reportData.expenseBreakdown.map((item) => (
-                    <tr key={item.id}>
-                      <td className="py-1.5 px-2.5 border font-medium print-text-dark">
-                        {item.name}
-                      </td>
-                      <td className="py-1.5 px-2 border text-center print-text-muted">
-                        {item.count}
-                      </td>
-                      <td className="py-1.5 px-2.5 border text-right font-bold text-rose-700">
-                        {fmtMoney(item.amount)}
-                      </td>
-                      <td className="py-1.5 px-2 border text-right print-text-muted">
-                        {item.percent}%
-                      </td>
+              <div className="w-full overflow-x-auto print:overflow-visible">
+                <table className="w-full text-xs border-collapse border border-slate-200">
+                  <thead>
+                    <tr>
+                      <th className="py-2 px-2 text-left border">Danh mục</th>
+                      <th className="py-2 px-1.5 text-center border w-12">Lượt</th>
+                      <th className="py-2 px-2 text-right border whitespace-nowrap">Số tiền</th>
+                      <th className="py-2 px-1.5 text-right border w-12">%</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {reportData.expenseBreakdown.map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-1.5 px-2 border font-medium print-text-dark break-words">
+                          {item.name}
+                        </td>
+                        <td className="py-1.5 px-1.5 border text-center print-text-muted">
+                          {item.count}
+                        </td>
+                        <td className="py-1.5 px-2 border text-right font-bold text-rose-700 whitespace-nowrap">
+                          {fmtMoney(item.amount)}
+                        </td>
+                        <td className="py-1.5 px-1.5 border text-right print-text-muted whitespace-nowrap">
+                          {item.percent}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <p className="text-xs print-text-soft italic py-3">
                 Không có khoản chi tiêu nào trong {periodDisplay}.
@@ -616,34 +618,36 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               II. Cơ cấu Nguồn thu nhập
             </h2>
             {reportData.incomeBreakdown.length > 0 ? (
-              <table className="w-full text-xs border-collapse border border-slate-200">
-                <thead>
-                  <tr>
-                    <th className="py-2 px-2.5 text-left border">Nguồn thu</th>
-                    <th className="py-2 px-2 text-center border w-14">Lượt</th>
-                    <th className="py-2 px-2.5 text-right border">Số tiền</th>
-                    <th className="py-2 px-2 text-right border w-14">%</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reportData.incomeBreakdown.map((item) => (
-                    <tr key={item.id}>
-                      <td className="py-1.5 px-2.5 border font-medium print-text-dark">
-                        {item.name}
-                      </td>
-                      <td className="py-1.5 px-2 border text-center print-text-muted">
-                        {item.count}
-                      </td>
-                      <td className="py-1.5 px-2.5 border text-right font-bold text-emerald-700">
-                        {fmtMoney(item.amount)}
-                      </td>
-                      <td className="py-1.5 px-2 border text-right print-text-muted">
-                        {item.percent}%
-                      </td>
+              <div className="w-full overflow-x-auto print:overflow-visible">
+                <table className="w-full text-xs border-collapse border border-slate-200">
+                  <thead>
+                    <tr>
+                      <th className="py-2 px-2 text-left border">Nguồn thu</th>
+                      <th className="py-2 px-1.5 text-center border w-12">Lượt</th>
+                      <th className="py-2 px-2 text-right border whitespace-nowrap">Số tiền</th>
+                      <th className="py-2 px-1.5 text-right border w-12">%</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {reportData.incomeBreakdown.map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-1.5 px-2 border font-medium print-text-dark break-words">
+                          {item.name}
+                        </td>
+                        <td className="py-1.5 px-1.5 border text-center print-text-muted">
+                          {item.count}
+                        </td>
+                        <td className="py-1.5 px-2 border text-right font-bold text-emerald-700 whitespace-nowrap">
+                          {fmtMoney(item.amount)}
+                        </td>
+                        <td className="py-1.5 px-1.5 border text-right print-text-muted whitespace-nowrap">
+                          {item.percent}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <p className="text-xs print-text-soft italic py-3">
                 Không có khoản thu nhập nào trong {periodDisplay}.
@@ -658,42 +662,44 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             <h2 className="text-xs font-black uppercase tracking-wider print-text-dark border-b border-slate-200 pb-1.5">
               {budgetRoman}. Đối chiếu Ngân sách {periodDisplay}
             </h2>
-            <table className="w-full text-xs border-collapse border border-slate-200">
-              <thead>
-                <tr>
-                  <th className="py-2 px-2.5 text-left border">Danh mục</th>
-                  <th className="py-2 px-2.5 text-right border">Hạn mức</th>
-                  <th className="py-2 px-2.5 text-right border">Đã chi</th>
-                  <th className="py-2 px-2.5 text-right border">Còn lại / Vượt</th>
-                  <th className="py-2 px-2.5 text-center border">Tiến độ</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reportData.monthBudgets.map((b) => (
-                  <tr key={b.id}>
-                    <td className="py-1.5 px-2.5 border font-medium print-text-dark">{b.name}</td>
-                    <td className="py-1.5 px-2.5 border text-right print-text-muted">
-                      {fmtMoney(b.limit)}
-                    </td>
-                    <td className="py-1.5 px-2.5 border text-right font-bold print-text-dark">
-                      {fmtMoney(b.spent)}
-                    </td>
-                    <td
-                      className={`py-1.5 px-2.5 border text-right font-bold ${
-                        b.isOver ? 'text-rose-700' : 'text-emerald-700'
-                      }`}
-                    >
-                      {b.isOver
-                        ? `Vượt ${fmtMoney(Math.abs(b.remaining))}`
-                        : fmtMoney(b.remaining)}
-                    </td>
-                    <td className="py-1.5 px-2.5 border text-center font-bold">
-                      {b.percent}% {b.isOver ? '(Vượt)' : '(Đạt)'}
-                    </td>
+            <div className="w-full overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[460px] sm:min-w-0 text-xs border-collapse border border-slate-200">
+                <thead>
+                  <tr>
+                    <th className="py-2 px-2.5 text-left border">Danh mục</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Hạn mức</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Đã chi</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Còn lại / Vượt</th>
+                    <th className="py-2 px-2.5 text-center border whitespace-nowrap">Tiến độ</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {reportData.monthBudgets.map((b) => (
+                    <tr key={b.id}>
+                      <td className="py-1.5 px-2.5 border font-medium print-text-dark">{b.name}</td>
+                      <td className="py-1.5 px-2.5 border text-right print-text-muted whitespace-nowrap">
+                        {fmtMoney(b.limit)}
+                      </td>
+                      <td className="py-1.5 px-2.5 border text-right font-bold print-text-dark whitespace-nowrap">
+                        {fmtMoney(b.spent)}
+                      </td>
+                      <td
+                        className={`py-1.5 px-2.5 border text-right font-bold whitespace-nowrap ${
+                          b.isOver ? 'text-rose-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {b.isOver
+                          ? `Vượt ${fmtMoney(Math.abs(b.remaining))}`
+                          : fmtMoney(b.remaining)}
+                      </td>
+                      <td className="py-1.5 px-2.5 border text-center font-bold whitespace-nowrap">
+                        {b.percent}% {b.isOver ? '(Vượt)' : '(Đạt)'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -703,47 +709,49 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
             <h2 className="text-xs font-black uppercase tracking-wider print-text-dark border-b border-slate-200 pb-1.5">
               {rollupRoman}. Tổng hợp Thu - Chi qua từng tháng ({periodDisplay})
             </h2>
-            <table className="w-full text-xs border-collapse border border-slate-200">
-              <thead>
-                <tr>
-                  <th className="py-2 px-2.5 text-left border">Tháng</th>
-                  <th className="py-2 px-2 text-center border w-20">Giao dịch</th>
-                  <th className="py-2 px-2.5 text-right border">Tổng thu</th>
-                  <th className="py-2 px-2.5 text-right border">Tổng chi</th>
-                  <th className="py-2 px-2.5 text-right border">Tiết kiệm ròng</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reportData.monthlyRollup.map((m) => (
-                  <tr key={m.month}>
-                    <td className="py-1.5 px-2.5 border font-bold print-text-dark">
-                      Tháng {m.display}
-                    </td>
-                    <td className="py-1.5 px-2 border text-center print-text-muted">{m.count}</td>
-                    <td className="py-1.5 px-2.5 border text-right font-bold text-emerald-700">
-                      +{fmtMoney(m.income)}
-                    </td>
-                    <td className="py-1.5 px-2.5 border text-right font-bold text-rose-700">
-                      -{fmtMoney(m.expense)}
-                    </td>
-                    <td
-                      className={`py-1.5 px-2.5 border text-right font-bold ${
-                        m.savings >= 0 ? 'text-blue-700' : 'text-rose-700'
-                      }`}
-                    >
-                      {fmtMoney(m.savings, true)}
-                    </td>
+            <div className="w-full overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[460px] sm:min-w-0 text-xs border-collapse border border-slate-200">
+                <thead>
+                  <tr>
+                    <th className="py-2 px-2.5 text-left border whitespace-nowrap">Tháng</th>
+                    <th className="py-2 px-2 text-center border w-20 whitespace-nowrap">Giao dịch</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Tổng thu</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Tổng chi</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Tiết kiệm ròng</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {reportData.monthlyRollup.map((m) => (
+                    <tr key={m.month}>
+                      <td className="py-1.5 px-2.5 border font-bold print-text-dark whitespace-nowrap">
+                        Tháng {m.display}
+                      </td>
+                      <td className="py-1.5 px-2 border text-center print-text-muted">{m.count}</td>
+                      <td className="py-1.5 px-2.5 border text-right font-bold text-emerald-700 whitespace-nowrap">
+                        +{fmtMoney(m.income)}
+                      </td>
+                      <td className="py-1.5 px-2.5 border text-right font-bold text-rose-700 whitespace-nowrap">
+                        -{fmtMoney(m.expense)}
+                      </td>
+                      <td
+                        className={`py-1.5 px-2.5 border text-right font-bold whitespace-nowrap ${
+                          m.savings >= 0 ? 'text-blue-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {fmtMoney(m.savings, true)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
         {/* Wallet Cashflow & Current Balances */}
         {includeAccounts && reportData.walletRows.length > 0 && (
           <div className="print-avoid-break space-y-2">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-200 pb-1.5">
               <h2 className="text-xs font-black uppercase tracking-wider print-text-dark">
                 {walletRoman}. Dòng tiền theo Ví & Tài sản ròng hiện tại
               </h2>
@@ -751,39 +759,41 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
                 Tài sản ròng thực tế: {fmtMoney(totalTrueNetWorth)}
               </span>
             </div>
-            <table className="w-full text-xs border-collapse border border-slate-200">
-              <thead>
-                <tr>
-                  <th className="py-2 px-2.5 text-left border">Ví / Tài khoản</th>
-                  <th className="py-2 px-2.5 text-right border">Thu vào</th>
-                  <th className="py-2 px-2.5 text-right border">Chi ra</th>
-                  <th className="py-2 px-2.5 text-right border">Chuyển ròng</th>
-                  <th className="py-2 px-2.5 text-right border">Số dư hiện tại</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reportData.walletRows.map((w) => {
-                  const netTransfer = w.transferIn - w.transferOut;
-                  return (
-                    <tr key={w.accountId}>
-                      <td className="py-1.5 px-2.5 border font-bold print-text-dark">{w.name}</td>
-                      <td className="py-1.5 px-2.5 border text-right text-emerald-700 font-semibold">
-                        +{fmtMoney(w.inflow)}
-                      </td>
-                      <td className="py-1.5 px-2.5 border text-right text-rose-700 font-semibold">
-                        -{fmtMoney(w.outflow)}
-                      </td>
-                      <td className="py-1.5 px-2.5 border text-right print-text-muted font-medium">
-                        {netTransfer !== 0 ? fmtMoney(netTransfer, true) : '-'}
-                      </td>
-                      <td className="py-1.5 px-2.5 border text-right font-black print-text-dark">
-                        {fmtMoney(w.currentBalance)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="w-full overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[480px] sm:min-w-0 text-xs border-collapse border border-slate-200">
+                <thead>
+                  <tr>
+                    <th className="py-2 px-2.5 text-left border whitespace-nowrap">Ví / Tài khoản</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Thu vào</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Chi ra</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Chuyển ròng</th>
+                    <th className="py-2 px-2.5 text-right border whitespace-nowrap">Số dư hiện tại</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reportData.walletRows.map((w) => {
+                    const netTransfer = w.transferIn - w.transferOut;
+                    return (
+                      <tr key={w.accountId}>
+                        <td className="py-1.5 px-2.5 border font-bold print-text-dark whitespace-nowrap">{w.name}</td>
+                        <td className="py-1.5 px-2.5 border text-right text-emerald-700 font-semibold whitespace-nowrap">
+                          +{fmtMoney(w.inflow)}
+                        </td>
+                        <td className="py-1.5 px-2.5 border text-right text-rose-700 font-semibold whitespace-nowrap">
+                          -{fmtMoney(w.outflow)}
+                        </td>
+                        <td className="py-1.5 px-2.5 border text-right print-text-muted font-medium whitespace-nowrap">
+                          {netTransfer !== 0 ? fmtMoney(netTransfer, true) : '-'}
+                        </td>
+                        <td className="py-1.5 px-2.5 border text-right font-black print-text-dark whitespace-nowrap">
+                          {fmtMoney(w.currentBalance)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -825,56 +835,58 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
               Chi tiết Bảng kê Giao dịch ({periodDisplay} • {reportData.periodTxs.length} giao dịch)
             </h2>
             {reportData.periodTxs.length > 0 ? (
-              <table className="w-full text-[11px] border-collapse border border-slate-200">
-                <thead>
-                  <tr>
-                    <th className="py-1.5 px-2 text-center border w-10">STT</th>
-                    <th className="py-1.5 px-2 text-left border w-22">Ngày</th>
-                    <th className="py-1.5 px-2 text-left border">Danh mục / Nguồn</th>
-                    <th className="py-1.5 px-2 text-left border">Tài khoản</th>
-                    <th className="py-1.5 px-2 text-left border">Ghi chú</th>
-                    <th className="py-1.5 px-2 text-right border w-28">Số tiền</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reportData.periodTxs.map((t, idx) => {
-                    const catName =
-                      t.type === 'transfer'
-                        ? 'Chuyển khoản nội bộ'
-                        : resolveReportCategory(t, catMap).name;
-                    const accName = accMap.get(t.accountId)?.name || '-';
-                    return (
-                      <tr key={t.id}>
-                        <td className="py-1.5 px-2 border text-center print-text-soft">
-                          {idx + 1}
-                        </td>
-                        <td className="py-1.5 px-2 border print-text-muted">
-                          {formatDateVN(t.date)}
-                        </td>
-                        <td className="py-1.5 px-2 border font-medium print-text-dark">
-                          {catName}
-                        </td>
-                        <td className="py-1.5 px-2 border print-text-muted">{accName}</td>
-                        <td className="py-1.5 px-2 border print-text-muted">
-                          {t.note || '-'}
-                        </td>
-                        <td
-                          className={`py-1.5 px-2 border text-right font-bold ${
-                            t.type === 'income'
-                              ? 'text-emerald-700'
-                              : t.type === 'expense'
-                              ? 'text-rose-700'
-                              : 'text-blue-700'
-                          }`}
-                        >
-                          {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''}
-                          {fmtMoney(t.amount)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div className="w-full overflow-x-auto print:overflow-visible">
+                <table className="w-full min-w-[540px] sm:min-w-0 text-[11px] border-collapse border border-slate-200">
+                  <thead>
+                    <tr>
+                      <th className="py-1.5 px-2 text-center border w-10">STT</th>
+                      <th className="py-1.5 px-2 text-left border whitespace-nowrap">Ngày</th>
+                      <th className="py-1.5 px-2 text-left border">Danh mục / Nguồn</th>
+                      <th className="py-1.5 px-2 text-left border">Tài khoản</th>
+                      <th className="py-1.5 px-2 text-left border">Ghi chú</th>
+                      <th className="py-1.5 px-2 text-right border whitespace-nowrap">Số tiền</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reportData.periodTxs.map((t, idx) => {
+                      const catName =
+                        t.type === 'transfer'
+                          ? 'Chuyển khoản nội bộ'
+                          : resolveReportCategory(t, catMap).name;
+                      const accName = accMap.get(t.accountId)?.name || '-';
+                      return (
+                        <tr key={t.id}>
+                          <td className="py-1.5 px-2 border text-center print-text-soft">
+                            {idx + 1}
+                          </td>
+                          <td className="py-1.5 px-2 border print-text-muted whitespace-nowrap">
+                            {formatDateVN(t.date)}
+                          </td>
+                          <td className="py-1.5 px-2 border font-medium print-text-dark">
+                            {catName}
+                          </td>
+                          <td className="py-1.5 px-2 border print-text-muted whitespace-nowrap">{accName}</td>
+                          <td className="py-1.5 px-2 border print-text-muted break-words max-w-[200px]">
+                            {t.note || '-'}
+                          </td>
+                          <td
+                            className={`py-1.5 px-2 border text-right font-bold whitespace-nowrap ${
+                              t.type === 'income'
+                                ? 'text-emerald-700'
+                                : t.type === 'expense'
+                                ? 'text-rose-700'
+                                : 'text-blue-700'
+                            }`}
+                          >
+                            {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''}
+                            {fmtMoney(t.amount)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <p className="text-xs print-text-soft italic py-3">
                 Chưa có giao dịch phát sinh nào trong {periodDisplay}.
@@ -884,7 +896,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
         )}
 
         {/* Footer signature note */}
-        <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-3xs print-text-soft">
+        <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-3xs print-text-soft">
           <span>Báo cáo được tổng hợp tự động từ hệ thống MoneyFlow</span>
           <span>Kỳ dữ liệu: {periodDisplay}</span>
         </div>

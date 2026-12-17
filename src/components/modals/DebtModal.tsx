@@ -29,6 +29,7 @@ interface DebtModalProps {
   onClose: () => void;
   editingDebt?: DebtItem | null;
   defaultType?: DebtType;
+  onCreated?: (createdType: DebtType) => void;
 }
 
 export const DebtModal: React.FC<DebtModalProps> = ({
@@ -36,6 +37,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
   onClose,
   editingDebt,
   defaultType = 'lend',
+  onCreated,
 }) => {
   const { accounts, createDebt, updateDebt } = useFinancial();
 
@@ -143,6 +145,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
         },
         { balanceAction }
       );
+      onCreated?.(type);
     }
     onClose();
   };

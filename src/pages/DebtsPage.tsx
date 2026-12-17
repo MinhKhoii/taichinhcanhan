@@ -184,7 +184,7 @@ export const DebtsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center flex-wrap gap-2">
           <button
             onClick={() => {
               if (debts.length === 0) {
@@ -295,7 +295,7 @@ export const DebtsPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-4">
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center flex-wrap gap-2">
               {overdueDebts.length > 0 ? (
                 <span className="text-sm font-bold text-rose-600 px-2 py-1 bg-rose-50 border border-rose-200 rounded-lg flex items-center gap-1">
                   <AlertCircle className="w-4 h-4" />
@@ -325,7 +325,7 @@ export const DebtsPage: React.FC = () => {
         {/* Navigation & Search Toolbar */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           {/* Main Tabs */}
-          <div className="flex items-center p-1 bg-slate-100 rounded-2xl self-start">
+          <div className="flex items-center p-1 bg-slate-100 rounded-2xl self-start max-w-full overflow-x-auto">
             <button
               onClick={() => setActiveTab('lend')}
               className={`flex items-center space-x-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
@@ -732,6 +732,17 @@ export const DebtsPage: React.FC = () => {
         onClose={() => setIsDebtModalOpen(false)}
         editingDebt={editingDebt}
         defaultType={modalDefaultType}
+        onCreated={(createdType) => {
+          if (activeTab !== 'all' && activeTab !== createdType) {
+            setActiveTab(createdType);
+          }
+          if (statusFilter !== 'all' && statusFilter !== 'unpaid') {
+            setStatusFilter('all');
+          }
+          if (searchTerm) {
+            setSearchTerm('');
+          }
+        }}
       />
 
       {/* Debt Payment Modal */}

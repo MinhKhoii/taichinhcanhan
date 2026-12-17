@@ -269,8 +269,18 @@ body.modal-open {
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
     background: #ffffff !important;
     color: #0f172a !important;
+  }
+
+  body.monthly-report-modal-open .print-sheet .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  body.monthly-report-modal-open .print-sheet table {
+    min-width: 0 !important;
+    width: 100% !important;
   }
 
   .no-print {

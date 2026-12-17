@@ -704,7 +704,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // TỰ ĐỘNG ĐỒNG BỘ 2 CHIỀU VỚI CLOUD SUPABASE (ĐIỆN THOẠI & MÁY TÍNH TỰ CẬP NHẬT TỨC THÌ)
   useEffect(() => {
-    if (!isCloudConfigured) return;
+    if (!isCloudConfigured || !session.isLoggedIn) return;
 
     let isMounted = true;
 
@@ -852,7 +852,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         supabase.removeChannel(channel);
       }
     };
-  }, [isCloudConfigured, syncState]);
+  }, [isCloudConfigured, syncState, session.isLoggedIn, user.email]);
 
   // Recurring Items
   const saveRecurringItem = (
@@ -1025,11 +1025,13 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const res = await authService.login(email, password);
     if (res.success && res.user) {
       setUser(res.user);
+      syncState();
       setCurrentTab('dashboard');
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
-      pullFromCloud().catch(() => {});
+      await pullFromCloud().catch(() => {});
+      dataService.setCloudInitialCheckDone();
     }
     return res;
   };
