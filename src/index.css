@@ -185,7 +185,7 @@ body.modal-open {
 .modal-content-scroll {
   overscroll-behavior: contain !important;
   -webkit-overflow-scrolling: touch !important;
-  touch-action: pan-y !important;
+  touch-action: pan-x pan-y !important;
 }
 
 /* ===================== PRINT / PDF REPORT STYLES ===================== */
@@ -250,7 +250,8 @@ body.modal-open {
     display: none !important;
   }
 
-  body.monthly-report-modal-open .print-portal-root {
+  body.monthly-report-modal-open .print-portal-root,
+  body.monthly-report-modal-open .print-scroll-area {
     position: static !important;
     inset: auto !important;
     display: block !important;
@@ -258,6 +259,7 @@ body.modal-open {
     padding: 0 !important;
     overflow: visible !important;
     height: auto !important;
+    max-height: none !important;
     width: 100% !important;
   }
 

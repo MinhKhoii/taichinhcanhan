@@ -320,13 +320,13 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
 
   return createPortal(
     <div
-      className="print-portal-root fixed inset-0 z-50 overflow-y-auto overflow-x-hidden bg-slate-900/75 backdrop-blur-xs p-0 sm:p-6 flex flex-col items-center animate-in fade-in duration-200"
+      className="print-portal-root fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs p-0 sm:p-6 flex flex-col items-center overflow-hidden animate-in fade-in duration-200"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       {/* Floating Control Toolbar (Hidden during Print / PDF Export) */}
-      <div className="no-print sticky top-0 z-20 w-full max-w-4xl bg-white dark:bg-slate-900 border-b sm:border border-slate-200 dark:border-slate-700 sm:rounded-2xl shadow-lg px-3 py-2.5 sm:px-4 sm:py-3 mb-2 sm:mb-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
+      <div className="no-print shrink-0 z-20 w-full max-w-4xl bg-white dark:bg-slate-900 border-b sm:border border-slate-200 dark:border-slate-700 sm:rounded-2xl shadow-lg px-3 py-2.5 sm:px-4 sm:py-3 sm:mb-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex items-center gap-2 flex-wrap min-w-0 w-full sm:w-auto">
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 max-w-full">
             <button
@@ -467,8 +467,9 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
         </div>
       </div>
 
-      {/* A4 Printable Sheet */}
-      <div className="print-sheet print-paper w-full max-w-4xl min-w-0 overflow-hidden sm:overflow-visible rounded-none sm:rounded-2xl shadow-2xl border border-slate-200 p-3.5 sm:p-10 space-y-5 sm:space-y-6 mb-8 box-border">
+      {/* Scrollable A4 Printable Sheet Container */}
+      <div className="print-scroll-area w-full max-w-4xl flex-1 min-h-0 overflow-y-auto overflow-x-hidden modal-content-scroll">
+        <div className="print-sheet print-paper w-full rounded-none sm:rounded-2xl shadow-2xl border border-slate-200 p-3.5 sm:p-10 space-y-5 sm:space-y-6 mb-8 box-border">
         {/* Document Header */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b-2 border-slate-800">
           <div className="flex items-center gap-3 min-w-0">
@@ -899,6 +900,7 @@ export const MonthlyReportPrintModal: React.FC<MonthlyReportPrintModalProps> = (
         <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-3xs print-text-soft">
           <span>Báo cáo được tổng hợp tự động từ hệ thống MoneyFlow</span>
           <span>Kỳ dữ liệu: {periodDisplay}</span>
+        </div>
         </div>
       </div>
     </div>,
