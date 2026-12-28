@@ -1,5 +1,5 @@
 // MoneyFlow PWA Service Worker
-const CACHE_NAME = 'moneyflow-cache-v20';
+const CACHE_NAME = 'moneyflow-cache-v21';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
