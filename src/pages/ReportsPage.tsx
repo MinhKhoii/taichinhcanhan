@@ -50,7 +50,7 @@ import { format, parse, subMonths, addMonths } from 'date-fns';
 import { MonthlyWrappedModal } from '../components/modals/MonthlyWrappedModal';
 import { MonthlyReportPrintModal } from '../components/modals/MonthlyReportPrintModal';
 
-type ReportTab = 'overview' | 'income' | 'categories' | 'month_comparison' | 'top_expenses';
+type ReportTab = 'overview' | 'monthly_summary' | 'income' | 'categories' | 'month_comparison' | 'top_expenses';
 
 export const ReportsPage: React.FC = () => {
   const {
@@ -65,6 +65,7 @@ export const ReportsPage: React.FC = () => {
   const currentMonthStr = format(new Date(), 'yyyy-MM');
   const currentYearStr = String(new Date().getFullYear());
   const [activeReportTab, setActiveReportTab] = useState<ReportTab>('overview');
+  const [monthlySortBy, setMonthlySortBy] = useState<'date' | 'expense'>('date');
   const [timeRangeMonths, setTimeRangeMonths] = useState<number>(6);
   const [periodMode, setPeriodMode] = useState<'month' | 'year' | 'all'>('month');
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
@@ -223,6 +224,48 @@ export const ReportsPage: React.FC = () => {
       };
     });
   }, [monthlyComparisonData]);
+
+  // 3b. Simple 3-column Monthly Summary (All months or 12 months of selectedYear)
+  const monthlyThreeColSummary = useMemo(() => {
+    const map: Record<string, { month: string; display: string; income: number; expense: number }> = {};
+
+    if (periodMode === 'year') {
+      for (let m = 1; m <= 12; m++) {
+        const mm = String(m).padStart(2, '0');
+        const key = `${selectedYear}-${mm}`;
+        map[key] = { month: key, display: `Tháng ${mm}/${selectedYear}`, income: 0, expense: 0 };
+      }
+    }
+
+    transactions.forEach((t) => {
+      if (!t.date || t.date.length < 7) return;
+      const key = t.date.slice(0, 7);
+      if (periodMode === 'year' && !key.startsWith(selectedYear)) return;
+      if (!map[key]) {
+        const [y, mm] = key.split('-');
+        map[key] = { month: key, display: `Tháng ${mm}/${y}`, income: 0, expense: 0 };
+      }
+      if (t.type === 'income') {
+        map[key].income += t.amount;
+      } else if (t.type === 'expense') {
+        map[key].expense += t.amount;
+      } else if (t.type === 'transfer' && (t.transferFee || 0) > 0) {
+        map[key].expense += t.transferFee || 0;
+      }
+    });
+
+    const rows = Object.values(map);
+    const maxExpense = rows.reduce((max, r) => (r.expense > max ? r.expense : max), 0);
+    const topMonth = maxExpense > 0 ? rows.find((r) => r.expense === maxExpense) || null : null;
+
+    const sorted = [...rows].sort((a, b) =>
+      monthlySortBy === 'expense'
+        ? b.expense - a.expense || b.month.localeCompare(a.month)
+        : b.month.localeCompare(a.month)
+    );
+
+    return { rows: sorted, maxExpense, topMonth };
+  }, [transactions, periodMode, selectedYear, monthlySortBy]);
 
   // 4. Category Expenses Breakdown (separating Debt & Transfer fees)
   const categoryExpenses = useMemo(() => {
@@ -682,6 +725,18 @@ export const ReportsPage: React.FC = () => {
         </button>
 
         <button
+          onClick={() => setActiveReportTab('monthly_summary')}
+          className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
+            activeReportTab === 'monthly_summary'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Calendar className="w-4 h-4" />
+          <span>Tổng hợp từng tháng</span>
+        </button>
+
+        <button
           onClick={() => setActiveReportTab('income')}
           className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
             activeReportTab === 'income'
@@ -907,6 +962,139 @@ export const ReportsPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 1B: TỔNG HỢP TỪNG THÁNG (3 Ô GỌN GÀNG) ==================== */}
+      {activeReportTab === 'monthly_summary' && (
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
+                Tổng hợp Thu - Chi theo từng tháng
+              </h3>
+              <p className="text-xs text-slate-400">
+                Gọn 3 cột: Tháng • Tổng nhận • Tổng chi — nhìn nhanh tháng nào tiêu nhiều nhất
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {monthlyThreeColSummary.topMonth && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-xs font-bold text-rose-700 dark:text-rose-300">
+                  <span>🔥 Chi cao nhất:</span>
+                  <span>{monthlyThreeColSummary.topMonth.display}</span>
+                  <span>(-{formatVND(monthlyThreeColSummary.topMonth.expense)})</span>
+                </span>
+              )}
+
+              <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setMonthlySortBy('date')}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    monthlySortBy === 'date'
+                      ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  Mới nhất
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMonthlySortBy('expense')}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    monthlySortBy === 'expense'
+                      ? 'bg-white dark:bg-slate-700 text-rose-600 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  Chi nhiều nhất
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {monthlyThreeColSummary.rows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs sm:text-sm text-left border-collapse">
+                <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                  <tr>
+                    <th className="py-3 px-3 sm:px-4">Tháng</th>
+                    <th className="py-3 px-3 sm:px-4 text-right">Tổng nhận</th>
+                    <th className="py-3 px-3 sm:px-4 text-right">Tổng chi tiêu</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {monthlyThreeColSummary.rows.map((m) => {
+                    const isTopSpend =
+                      monthlyThreeColSummary.maxExpense > 0 &&
+                      m.expense === monthlyThreeColSummary.maxExpense;
+                    const barPct =
+                      monthlyThreeColSummary.maxExpense > 0
+                        ? Math.round((m.expense / monthlyThreeColSummary.maxExpense) * 100)
+                        : 0;
+                    return (
+                      <tr
+                        key={m.month}
+                        onClick={() => {
+                          setPeriodMode('month');
+                          setSelectedMonth(m.month);
+                          setActiveReportTab('categories');
+                        }}
+                        title="Bấm để xem chi tiết danh mục tháng này"
+                        className={`cursor-pointer transition-colors ${
+                          isTopSpend
+                            ? 'bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100/70'
+                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <td className="py-3 px-3 sm:px-4 align-middle">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                              {m.display}
+                            </span>
+                            {isTopSpend && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-black bg-rose-600 text-white whitespace-nowrap">
+                                🔥 Tiêu nhiều nhất
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 sm:px-4 text-right font-bold text-emerald-600 whitespace-nowrap align-middle">
+                          +{formatVND(m.income)}
+                        </td>
+                        <td className="py-3 px-3 sm:px-4 text-right align-middle">
+                          <div className="inline-flex flex-col items-end w-full max-w-[180px] ml-auto">
+                            <span
+                              className={`font-black whitespace-nowrap ${
+                                isTopSpend ? 'text-rose-700 dark:text-rose-400' : 'text-rose-600'
+                              }`}
+                            >
+                              -{formatVND(m.expense)}
+                            </span>
+                            {monthlyThreeColSummary.maxExpense > 0 && (
+                              <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden mt-1">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    isTopSpend ? 'bg-rose-600' : 'bg-rose-400'
+                                  }`}
+                                  style={{ width: `${barPct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="py-10 text-center text-xs text-slate-400">
+              Chưa có dữ liệu giao dịch để tổng hợp theo tháng.
             </div>
           )}
         </div>
