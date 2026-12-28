@@ -4,6 +4,7 @@ import { useFinancial } from '../../context/FinancialContext';
 import { SavingsGoal } from '../../types';
 import { X, Check, Sparkles, TrendingUp } from 'lucide-react';
 import { formatVND } from '../../utils/formatters';
+import { findBestFundedAccount } from '../../utils/transactionHelpers';
 import { QuickAmountInput } from '../common/QuickAmountInput';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import confetti from 'canvas-confetti';
@@ -31,6 +32,12 @@ export const GoalDepositModal: React.FC<GoalDepositModalProps> = ({
   if (!isOpen || !goal) return null;
 
   const remaining = Math.max(0, goal.targetAmount - goal.currentAmount);
+  const parsedAmount = parseInt(amountStr.replace(/[^0-9]/g, '') || '0', 10);
+  const selectedAcc = accounts.find((a) => a.id === accountId);
+  const isGoalAccInsufficient = Boolean(
+    deductFromAccount && selectedAcc && (selectedAcc.balance <= 0 || (parsedAmount > 0 && parsedAmount > selectedAcc.balance))
+  );
+  const betterGoalAcc = selectedAcc ? findBestFundedAccount(accounts, selectedAcc.id, parsedAmount) : undefined;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,6 +45,22 @@ export const GoalDepositModal: React.FC<GoalDepositModalProps> = ({
     if (!amount || amount <= 0) {
       alert('Vui lòng nhập số tiền hợp lệ lớn hơn 0');
       return;
+    }
+
+    if (deductFromAccount) {
+      if (!selectedAcc) {
+        showToast('Vui lòng chọn tài khoản thanh toán để trích tiền', 'error');
+        return;
+      }
+      if (selectedAcc.balance <= 0 || amount > selectedAcc.balance) {
+        showToast(
+          betterGoalAcc
+            ? `🚫 "${selectedAcc.name}" chỉ còn ${formatVND(selectedAcc.balance)}, không đủ nạp ${formatVND(amount)}! Hãy đổi sang "${betterGoalAcc.name}".`
+            : `🚫 "${selectedAcc.name}" chỉ còn ${formatVND(selectedAcc.balance)}, không đủ để nạp ${formatVND(amount)}!`,
+          'error'
+        );
+        return;
+      }
     }
 
     const newTotal = goal.currentAmount + amount;
@@ -129,17 +152,40 @@ export const GoalDepositModal: React.FC<GoalDepositModalProps> = ({
             </label>
 
             {deductFromAccount && (
-              <select
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
-              >
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} (Số dư: {formatVND(a.balance)})
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  value={accountId}
+                  onChange={(e) => setAccountId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
+                >
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} (Số dư: {formatVND(a.balance)})
+                    </option>
+                  ))}
+                </select>
+                {isGoalAccInsufficient && selectedAcc && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs text-rose-800 font-bold">
+                        🚫 {selectedAcc.name} {selectedAcc.balance <= 0 ? 'đã hết tiền (0 ₫)' : `chỉ còn ${formatVND(selectedAcc.balance)}`}
+                      </p>
+                      <p className="text-3xs text-rose-700 font-medium">
+                        Không đủ số dư để trích tiền từ ví này. Vui lòng chọn ví khác hoặc bỏ tick trừ từ ví.
+                      </p>
+                    </div>
+                    {betterGoalAcc && (
+                      <button
+                        type="button"
+                        onClick={() => setAccountId(betterGoalAcc.id)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                      >
+                        👉 Đổi sang {betterGoalAcc.name} ({formatVND(betterGoalAcc.balance)})
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

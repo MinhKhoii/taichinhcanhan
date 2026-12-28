@@ -140,7 +140,7 @@ export class DataService {
             email: 'minhkhoj2002@gmail.com',
             currency: 'VND',
             dateFormat: 'DD/MM/YYYY',
-            autoOffsetNegative: true,
+            autoOffsetNegative: false,
             fontSize: 'medium',
             createdAt: '2026-09-01T00:00:00.000Z',
           },
@@ -175,7 +175,7 @@ export class DataService {
         email: cleanEmail,
         currency: 'VND',
         dateFormat: 'DD/MM/YYYY',
-        autoOffsetNegative: true,
+        autoOffsetNegative: false,
         fontSize: 'medium',
         createdAt: new Date().toISOString(),
       },
@@ -469,7 +469,7 @@ export class DataService {
           if (!parsed.debts) parsed.debts = [];
           if (parsed.user) {
             if (parsed.user.autoOffsetNegative === undefined) {
-              parsed.user.autoOffsetNegative = true;
+              parsed.user.autoOffsetNegative = false;
             }
             if (!parsed.user.fontSize) {
               parsed.user.fontSize = 'medium';

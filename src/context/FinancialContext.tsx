@@ -508,8 +508,12 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const toAcc = accounts.find((a) => a.id === toId);
       if (!fromAcc || !toAcc) throw new Error('Không tìm thấy tài khoản chuyển tiền');
       if (fromId === toId) throw new Error('Tài khoản nguồn và đích phải khác nhau');
-      if (fromAcc.balance < amount) {
-        showToast('Cảnh báo: Số dư tài khoản nguồn không đủ, vẫn tiến hành chuyển.', 'info');
+      if (fromAcc.balance <= 0 || fromAcc.balance < amount) {
+        throw new Error(
+          fromAcc.balance <= 0
+            ? `Tài khoản "${fromAcc.name}" đã hết tiền (0 ₫), không thể chuyển tiền!`
+            : `Số dư "${fromAcc.name}" (${formatVND(fromAcc.balance, false, true)}) không đủ để chuyển ${formatVND(amount, false, true)}!`
+        );
       }
 
       dataService.createTransaction({
@@ -595,6 +599,16 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const depositToGoal = (goalId: string, amount: number, accountId?: string) => {
     try {
+      if (accountId) {
+        const acc = accounts.find((a) => a.id === accountId);
+        if (acc && (acc.balance <= 0 || acc.balance < amount)) {
+          throw new Error(
+            acc.balance <= 0
+              ? `Tài khoản "${acc.name}" đã hết tiền (0 ₫), không thể trích tiền!`
+              : `Số dư "${acc.name}" (${formatVND(acc.balance, false, true)}) không đủ để trích ${formatVND(amount, false, true)}!`
+          );
+        }
+      }
       dataService.depositToGoal(goalId, amount, accountId);
       showToast(`Đã nạp ${amount.toLocaleString('vi-VN')} ₫ vào mục tiêu!`, 'success');
     } catch (e: any) {

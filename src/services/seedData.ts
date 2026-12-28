@@ -7,7 +7,7 @@ export const initialUser: User = {
   role: 'admin',
   currency: 'VND',
   dateFormat: 'DD/MM/YYYY',
-  autoOffsetNegative: true,
+  autoOffsetNegative: false,
   fontSize: 'medium',
   createdAt: '2026-09-01T00:00:00.000Z',
 };

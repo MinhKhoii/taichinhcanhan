@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useFinancial } from '../../context/FinancialContext';
 import { X, ArrowRight, Check } from 'lucide-react';
 import { formatVND, getLocalDateString } from '../../utils/formatters';
+import { findBestFundedAccount } from '../../utils/transactionHelpers';
 import { QuickAmountInput } from '../common/QuickAmountInput';
 import { useModalEscape } from '../../hooks/useModalEscape';
 
@@ -17,7 +18,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   onClose,
   defaultFromAccountId,
 }) => {
-  const { accounts, transferFunds } = useFinancial();
+  const { accounts, transferFunds, showToast } = useFinancial();
 
   const [fromId, setFromId] = useState<string>(
     defaultFromAccountId || accounts[0]?.id || ''
@@ -44,6 +45,18 @@ export const TransferModal: React.FC<TransferModalProps> = ({
       alert('Tài khoản nguồn và tài khoản nhận phải khác nhau');
       return;
     }
+    const sourceAcc = accounts.find((a) => a.id === fromId);
+    if (!sourceAcc) return;
+    if (sourceAcc.balance <= 0 || amount > sourceAcc.balance) {
+      const betterAcc = findBestFundedAccount(accounts, sourceAcc.id, amount);
+      showToast(
+        betterAcc
+          ? `🚫 "${sourceAcc.name}" chỉ còn ${formatVND(sourceAcc.balance)}, không đủ chuyển ${formatVND(amount)}! Hãy đổi nguồn sang "${betterAcc.name}".`
+          : `🚫 "${sourceAcc.name}" chỉ còn ${formatVND(sourceAcc.balance)}, không đủ để chuyển ${formatVND(amount)}!`,
+        'error'
+      );
+      return;
+    }
 
     transferFunds(fromId, toId, amount, note, date);
     onClose();
@@ -51,6 +64,11 @@ export const TransferModal: React.FC<TransferModalProps> = ({
 
   const fromAcc = accounts.find((a) => a.id === fromId);
   const toAcc = accounts.find((a) => a.id === toId);
+  const parsedTransferAmount = parseInt(amountStr.replace(/[^0-9]/g, '') || '0', 10);
+  const isSourceInsufficient = Boolean(
+    fromAcc && (fromAcc.balance <= 0 || (parsedTransferAmount > 0 && parsedTransferAmount > fromAcc.balance))
+  );
+  const betterSourceAcc = fromAcc ? findBestFundedAccount(accounts, fromAcc.id, parsedTransferAmount) : undefined;
 
   return createPortal(
     <div
@@ -163,6 +181,34 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               { label: '+1 Tr', value: 1000000 },
             ]}
           />
+
+          {isSourceInsufficient && fromAcc && (
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs text-rose-800 font-bold">
+                  🚫 {fromAcc.name} {fromAcc.balance <= 0 ? 'đã hết tiền (0 ₫)' : `chỉ còn ${formatVND(fromAcc.balance)}`}
+                </p>
+                <p className="text-3xs text-rose-700 font-medium">
+                  Không thể chuyển tiền vượt quá số dư tài khoản nguồn. Vui lòng chọn ví khác còn tiền.
+                </p>
+              </div>
+              {betterSourceAcc && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromId(betterSourceAcc.id);
+                    if (toId === betterSourceAcc.id) {
+                      const nextTo = accounts.find((a) => a.id !== betterSourceAcc.id);
+                      setToId(nextTo?.id || '');
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  👉 Đổi sang {betterSourceAcc.name} ({formatVND(betterSourceAcc.balance)})
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>

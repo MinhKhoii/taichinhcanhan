@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 import { QuickAmountInput } from '../common/QuickAmountInput';
 import { useModalEscape } from '../../hooks/useModalEscape';
-import { getLocalDateString } from '../../utils/formatters';
+import { formatVND, getLocalDateString } from '../../utils/formatters';
+import { findBestFundedAccount } from '../../utils/transactionHelpers';
 
 interface DebtModalProps {
   isOpen: boolean;
@@ -39,7 +40,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
   defaultType = 'lend',
   onCreated,
 }) => {
-  const { accounts, createDebt, updateDebt } = useFinancial();
+  const { accounts, createDebt, updateDebt, showToast } = useFinancial();
 
   const [type, setType] = useState<DebtType>(defaultType);
   const [personName, setPersonName] = useState('');
@@ -111,6 +112,24 @@ export const DebtModal: React.FC<DebtModalProps> = ({
     if (!totalAmount || totalAmount <= 0) {
       alert('Vui lòng nhập số tiền nợ hợp lệ');
       return;
+    }
+
+    if (!editingDebt && balanceAction === 'debit') {
+      const currentAcc = accounts.find((a) => a.id === accountId);
+      if (!currentAcc) {
+        showToast('Vui lòng chọn tài khoản để trừ tiền ví', 'error');
+        return;
+      }
+      if (currentAcc.balance <= 0 || totalAmount > currentAcc.balance) {
+        const betterAcc = findBestFundedAccount(accounts, currentAcc.id, totalAmount);
+        showToast(
+          betterAcc
+            ? `🚫 "${currentAcc.name}" chỉ còn ${formatVND(currentAcc.balance)}, không đủ xuất ${formatVND(totalAmount)}! Vui lòng đổi sang "${betterAcc.name}" hoặc chọn "Giữ nguyên ví".`
+            : `🚫 "${currentAcc.name}" chỉ còn ${formatVND(currentAcc.balance)}, không đủ để xuất ${formatVND(totalAmount)}!`,
+          'error'
+        );
+        return;
+      }
     }
 
     const finalDueDate = hasDueDate && dueDate ? dueDate : undefined;
@@ -465,11 +484,30 @@ export const DebtModal: React.FC<DebtModalProps> = ({
                 {(() => {
                   const currentAcc = accounts.find((a) => a.id === accountId);
                   const parsedAmount = parseInt(totalAmountStr.replace(/[^0-9]/g, '') || '0', 10);
-                  if (currentAcc && balanceAction === 'debit' && parsedAmount > currentAcc.balance) {
+                  const isOutOfMoney = currentAcc ? currentAcc.balance <= 0 : false;
+                  const isInsufficient = currentAcc ? parsedAmount > 0 && parsedAmount > currentAcc.balance : false;
+                  if (!editingDebt && currentAcc && balanceAction === 'debit' && (isOutOfMoney || isInsufficient)) {
+                    const betterAcc = findBestFundedAccount(accounts, currentAcc.id, parsedAmount);
                     return (
-                      <p className="text-xs text-amber-600 mt-1 font-medium leading-tight">
-                        ⚠️ Ví này chỉ có {currentAcc.balance.toLocaleString('vi-VN')} ₫. Khoản thiếu sẽ tự động cấn trừ từ ví có tiền.
-                      </p>
+                      <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs text-rose-800 font-bold">
+                            🚫 {currentAcc.name} {isOutOfMoney ? 'đã hết tiền (0 ₫)' : `chỉ còn ${formatVND(currentAcc.balance)}`}
+                          </p>
+                          <p className="text-3xs text-rose-700 font-medium">
+                            Không thể trừ vượt quá số dư ví. Hãy đổi sang ví khác hoặc chọn "3. Giữ nguyên ví".
+                          </p>
+                        </div>
+                        {betterAcc && (
+                          <button
+                            type="button"
+                            onClick={() => setAccountId(betterAcc.id)}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                          >
+                            👉 Đổi sang {betterAcc.name} ({formatVND(betterAcc.balance)})
+                          </button>
+                        )}
+                      </div>
                     );
                   }
                   return null;

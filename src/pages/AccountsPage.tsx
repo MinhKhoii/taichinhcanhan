@@ -18,9 +18,7 @@ import {
   Check,
   ChevronRight,
   AlertTriangle,
-  Zap,
   RotateCw,
-  ShieldCheck,
   Sparkles,
   Cloud,
   HelpCircle,
@@ -39,16 +37,11 @@ import { ReconcileModal } from '../components/modals/ReconcileModal';
 
 export const AccountsPage: React.FC = () => {
   const {
-    user,
     accounts,
     transactions,
     categories,
     deleteAccount,
     updateAccount,
-    updateUser,
-    autoOffsetNegativeAccount,
-    autoOffsetAllNegativeAccounts,
-    recalculateAccountBalances,
     forceCalculateYield,
     formatMoney,
     syncToCloud,
@@ -189,19 +182,6 @@ export const AccountsPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Nút bật/tắt Tự động bù trừ khi âm (Mặc định TẮT để bảo toàn số dư thực tế) */}
-          <button
-            onClick={() => updateUser({ autoOffsetNegative: user?.autoOffsetNegative === true ? false : true })}
-            className={`flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-all ${user?.autoOffsetNegative === true
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 shadow-2xs'
-                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-            title="Tính năng tự động cấn trừ số dư âm (khuyến nghị TẮT để giữ nguyên vẹn 100% số dư thực tế giữa ngân hàng và ví)"
-          >
-            <ShieldCheck className={`w-3.5 h-3.5 ${user?.autoOffsetNegative === true ? 'text-emerald-600' : 'text-slate-400'}`} />
-            <span>Tự cấn trừ khi âm ví: {user?.autoOffsetNegative === true ? 'BẬT' : 'TẮT'}</span>
-          </button>
-
           {/* Đồng bộ Đám mây 2 chiều giữa Điện thoại & Máy tính */}
           {isCloudConfigured && (
             <button
@@ -236,7 +216,7 @@ export const AccountsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* CẢNH BÁO SỐ DƯ ÂM & CẤN TRỪ TỰ ĐỘNG THÔNG MINH */}
+      {/* CẢNH BÁO SỐ DƯ ÂM (ĐỐI SOÁT HOẶC NẠP THÊM TIỀN) */}
       {negativeAccounts.length > 0 && (
         <div className="bg-gradient-to-r from-rose-50 via-amber-50 to-rose-50 border-2 border-rose-300 rounded-3xl p-5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4 animate-in slide-in-from-top-2 duration-300">
           <div className="flex items-start space-x-3.5">
@@ -253,12 +233,7 @@ export const AccountsPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-rose-800 mt-1 max-w-2xl leading-relaxed">
-                {negativeAccounts.map((a) => `"${a.name}" (-${formatVND(Math.abs(a.balance))})`).join(', ')} bị âm do chi tiêu hoặc trả nợ vượt quá số dư tiền mặt.
-                {richestAccount ? (
-                  <span> Bạn có thể nhấn cấn trừ tự động để hệ thống trích <strong>{formatVND(Math.min(totalDeficit, richestAccount.balance))}</strong> từ ví <strong>{richestAccount.name}</strong> (đang có {formatVND(richestAccount.balance)}) bù về 0 ₫ ngay lập tức.</span>
-                ) : (
-                  <span> Vui lòng nạp thêm tiền hoặc cập nhật lại số dư ví ban đầu.</span>
-                )}
+                {negativeAccounts.map((a) => `"${a.name}" (-${formatVND(Math.abs(a.balance))})`).join(', ')} đang âm. Vui lòng kiểm tra lại giao dịch, thực hiện chuyển tiền bổ sung từ ví khác hoặc dùng tính năng Đối soát số dư.
               </p>
             </div>
           </div>
@@ -266,11 +241,11 @@ export const AccountsPage: React.FC = () => {
           <div className="flex items-center space-x-2 w-full md:w-auto flex-shrink-0">
             {richestAccount && (
               <button
-                onClick={() => autoOffsetAllNegativeAccounts()}
+                onClick={() => handleOpenTransfer(richestAccount.id)}
                 className="flex-1 md:flex-initial flex items-center justify-center space-x-1.5 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-95 rounded-2xl shadow-md shadow-rose-600/30 transition-all cursor-pointer"
               >
-                <Zap className="w-4 h-4 fill-current" />
-                <span>⚡ Cấn trừ tự động từ ví {richestAccount.name}</span>
+                <ArrowLeftRight className="w-4 h-4" />
+                <span>Chuyển tiền bù từ {richestAccount.name}</span>
               </button>
             )}
           </div>
@@ -625,21 +600,18 @@ export const AccountsPage: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Nút cấn trừ nhanh ngay trên thẻ nếu bị âm */}
-                    {acc.balance < 0 && richestAccount && richestAccount.id !== acc.id && (
+                    {/* Cảnh báo nhẹ nếu thẻ bị âm, gợi ý đối soát */}
+                    {acc.balance < 0 && (
                       <div className="mt-3 pt-2.5 border-t border-rose-200">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (confirm(`Bạn có chắc muốn cấn trừ bù ${formatVND(Math.abs(acc.balance))} từ ví "${richestAccount.name}" sang "${acc.name}" để đưa ví này về 0 ₫ không?`)) {
-                              autoOffsetNegativeAccount(acc.id, richestAccount.id);
-                            }
+                            setReconcilingAccount(acc);
                           }}
-                          className="w-full py-2 px-3 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-95 rounded-xl shadow-xs flex items-center justify-center space-x-1.5 transition-all"
-                          title={`Cấn trừ ${formatVND(Math.abs(acc.balance))} từ ví "${richestAccount.name}" để đưa ví này về 0 ₫`}
+                          className="w-full py-2 px-3 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl flex items-center justify-center space-x-1.5 transition-all cursor-pointer"
                         >
-                          <Zap className="w-3.5 h-3.5 fill-current" />
-                          <span>⚡ Cấn trừ từ ví {richestAccount.name}</span>
+                          <Scale className="w-3.5 h-3.5" />
+                          <span>Đối soát lại số dư ví</span>
                         </button>
                       </div>
                     )}
@@ -722,19 +694,12 @@ export const AccountsPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Nút cấn trừ nếu tài khoản đang xem bị âm */}
-                  {selectedAccount.balance < 0 && richestAccount && richestAccount.id !== selectedAccount.id && (
+                  {/* Cảnh báo nếu tài khoản đang xem bị âm */}
+                  {selectedAccount.balance < 0 && (
                     <div className="pt-2 mt-2 border-t border-rose-200 space-y-2">
                       <p className="text-2xs text-rose-700 leading-snug">
-                        Ví này đang bị âm <strong>{formatVND(Math.abs(selectedAccount.balance))}</strong>. Cấn trừ tự động từ ví <strong>{richestAccount.name}</strong> để đưa về 0 ₫.
+                        Ví này đang bị âm <strong>{formatVND(Math.abs(selectedAccount.balance))}</strong>. Hãy bấm "Đối soát số dư" bên dưới hoặc chuyển tiền bổ sung để cân đối lại.
                       </p>
-                      <button
-                        onClick={() => autoOffsetNegativeAccount(selectedAccount.id, richestAccount.id)}
-                        className="w-full py-2 px-3 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-95 rounded-xl shadow-xs flex items-center justify-center space-x-1.5 transition-all cursor-pointer"
-                      >
-                        <Zap className="w-3.5 h-3.5 fill-current" />
-                        <span>⚡ Cấn trừ bù số dư âm ngay</span>
-                      </button>
                     </div>
                   )}
                 </div>

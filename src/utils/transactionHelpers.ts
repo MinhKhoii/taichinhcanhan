@@ -421,3 +421,44 @@ export function buildWalletCashflowSummary(
   }));
 }
 
+/**
+ * Tính số dư khả dụng thực tế của tài khoản khi thêm mới hoặc chỉnh sửa giao dịch
+ */
+export function getEffectiveAvailableBalance(
+  account: Account | undefined,
+  editingTx?: Transaction | null
+): number {
+  if (!account) return 0;
+  let available = account.balance;
+  if (editingTx) {
+    if (editingTx.accountId === account.id) {
+      if (editingTx.type === 'expense') available += editingTx.amount;
+      else if (editingTx.type === 'transfer') available += editingTx.amount + (editingTx.transferFee || 0);
+      else if (editingTx.type === 'income') available -= editingTx.amount;
+    }
+    if (editingTx.toAccountId === account.id && editingTx.type === 'transfer') {
+      available -= editingTx.amount;
+    }
+  }
+  return Math.round(available * 100) / 100;
+}
+
+/**
+ * Tìm tài khoản khác còn đủ tiền (hoặc còn số dư dương lớn nhất) để gợi ý người dùng đổi sang
+ */
+export function findBestFundedAccount(
+  accounts: Account[],
+  excludeAccountId: string,
+  requiredAmount: number
+): Account | undefined {
+  const minNeeded = Math.max(requiredAmount, 1);
+  return (
+    accounts
+      .filter((a) => a.id !== excludeAccountId && a.balance >= minNeeded)
+      .sort((a, b) => b.balance - a.balance)[0] ||
+    accounts
+      .filter((a) => a.id !== excludeAccountId && a.balance > 0)
+      .sort((a, b) => b.balance - a.balance)[0]
+  );
+}
+

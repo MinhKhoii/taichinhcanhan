@@ -35,6 +35,8 @@ import {
   evaluateMathExpression,
   detectCategoryFromNote,
   getQuickNoteTagsForCategory,
+  getEffectiveAvailableBalance,
+  findBestFundedAccount,
 } from '../../utils/transactionHelpers';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import { aiService } from '../../services/aiService';
@@ -318,6 +320,32 @@ export const TransactionModal: React.FC = () => {
     if (type !== 'transfer' && !categoryId) {
       showToast('Vui lòng chọn một danh mục thu/chi', 'error');
       return false;
+    }
+    if (type === 'expense' || type === 'transfer') {
+      const currentAcc = accounts.find((a) => a.id === accountId);
+      if (currentAcc) {
+        const available = getEffectiveAvailableBalance(currentAcc, editingTransaction);
+        if (available <= 0) {
+          const betterAcc = findBestFundedAccount(accounts, currentAcc.id, parsedAmount);
+          showToast(
+            betterAcc
+              ? `🚫 "${currentAcc.name}" đã hết tiền (0 ₫)! Vui lòng đổi sang "${betterAcc.name}" hoặc tài khoản khác còn tiền.`
+              : `🚫 "${currentAcc.name}" đã hết tiền (0 ₫)! Không thể thực hiện thanh toán.`,
+            'error'
+          );
+          return false;
+        }
+        if (parsedAmount > available) {
+          const betterAcc = findBestFundedAccount(accounts, currentAcc.id, parsedAmount);
+          showToast(
+            betterAcc
+              ? `🚫 "${currentAcc.name}" chỉ còn ${formatVND(available)}, không đủ ${formatVND(parsedAmount)}! Hãy đổi sang "${betterAcc.name}".`
+              : `🚫 "${currentAcc.name}" chỉ còn ${formatVND(available)}, không đủ để thanh toán ${formatVND(parsedAmount)}!`,
+            'error'
+          );
+          return false;
+        }
+      }
     }
     return true;
   };
@@ -924,29 +952,28 @@ export const TransactionModal: React.FC = () => {
 
               {(() => {
                 const currentAcc = accounts.find((a) => a.id === accountId);
-                if (currentAcc && type === 'expense') {
-                  const isInsufficient = parsedAmount > 0 && parsedAmount > currentAcc.balance;
-                  const isOutOfMoney = currentAcc.balance <= 0;
+                if (currentAcc && (type === 'expense' || type === 'transfer')) {
+                  const available = getEffectiveAvailableBalance(currentAcc, editingTransaction);
+                  const isInsufficient = parsedAmount > 0 && parsedAmount > available;
+                  const isOutOfMoney = available <= 0;
 
                   if (isInsufficient || isOutOfMoney) {
-                    const betterAcc = accounts
-                      .filter((a) => a.id !== currentAcc.id && a.balance >= (parsedAmount || 1))
-                      .sort((a, b) => b.balance - a.balance)[0] ||
-                      accounts
-                        .filter((a) => a.id !== currentAcc.id && a.balance > currentAcc.balance)
-                        .sort((a, b) => b.balance - a.balance)[0];
+                    const betterAcc = findBestFundedAccount(accounts, currentAcc.id, parsedAmount);
 
                     return (
-                      <div className="col-span-1 sm:col-span-2 -mt-1 p-2.5 rounded-xl bg-amber-50 border border-amber-200/90 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 shadow-2xs">
+                      <div className="col-span-1 sm:col-span-2 -mt-1 p-2.5 rounded-xl bg-rose-50 border border-rose-300 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 shadow-2xs">
                         <div className="min-w-0">
-                          <p className="text-xs text-amber-800 font-bold flex items-center gap-1">
-                            <span>⚠️</span>
-                            <span>{currentAcc.name} {isOutOfMoney ? 'đã hết tiền (0 ₫)' : `chỉ còn ${formatVND(currentAcc.balance)}`}</span>
+                          <p className="text-xs text-rose-800 font-bold flex items-center gap-1">
+                            <span>🚫</span>
+                            <span>
+                              {currentAcc.name}{' '}
+                              {isOutOfMoney ? 'đã hết tiền (0 ₫)' : `chỉ còn ${formatVND(available)}`}
+                            </span>
                           </p>
-                          <p className="text-3xs text-amber-700 font-medium">
+                          <p className="text-3xs text-rose-700 font-medium">
                             {isInsufficient
-                              ? `Khoản chi ${formatVND(parsedAmount)} này lớn hơn số dư ví hiện có.`
-                              : 'Vui lòng chọn ví khác còn tiền để thanh toán.'}
+                              ? `Không thể ${type === 'transfer' ? 'chuyển' : 'thanh toán'} ${formatVND(parsedAmount)} vượt quá số dư ví (thiếu ${formatVND(parsedAmount - available)}). Hãy đổi sang tài khoản khác.`
+                              : 'Không thể thanh toán từ ví đã hết tiền. Vui lòng đổi sang tài khoản khác còn tiền.'}
                           </p>
                         </div>
 
@@ -956,8 +983,12 @@ export const TransactionModal: React.FC = () => {
                             onClick={() => {
                               setAccountId(betterAcc.id);
                               setPaymentMethod(getDefaultPaymentMethodForAccount(betterAcc));
+                              if (type === 'transfer' && toAccountId === betterAcc.id) {
+                                const nextTo = accounts.find((a) => a.id !== betterAcc.id);
+                                setToAccountId(nextTo?.id || '');
+                              }
                             }}
-                            className="w-full sm:w-auto px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-bold shrink-0 shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                            className="w-full sm:w-auto px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-bold shrink-0 shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                           >
                             <span>👉 Đổi sang {betterAcc.name}</span>
                             <span className="text-3xs opacity-90 font-medium">({formatVND(betterAcc.balance)})</span>

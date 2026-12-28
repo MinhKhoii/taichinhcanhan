@@ -17,6 +17,7 @@ import {
   Coins,
 } from 'lucide-react';
 import { formatVND, getRelationshipIcon, getLocalDateString } from '../../utils/formatters';
+import { findBestFundedAccount } from '../../utils/transactionHelpers';
 import { QuickAmountInput } from '../common/QuickAmountInput';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import confetti from 'canvas-confetti';
@@ -87,6 +88,24 @@ export const DebtPaymentModal: React.FC<DebtPaymentModalProps> = ({
     if (!amount || amount <= 0) {
       alert('Vui lòng nhập số tiền trả nợ hợp lệ');
       return;
+    }
+
+    if (balanceAction === 'debit') {
+      const currentAcc = accounts.find((a) => a.id === accountId);
+      if (!currentAcc) {
+        showToast('Vui lòng chọn tài khoản để trừ tiền trả nợ', 'error');
+        return;
+      }
+      if (currentAcc.balance <= 0 || amount > currentAcc.balance) {
+        const betterAcc = findBestFundedAccount(accounts, currentAcc.id, amount);
+        showToast(
+          betterAcc
+            ? `🚫 "${currentAcc.name}" chỉ còn ${formatVND(currentAcc.balance)}, không đủ trả ${formatVND(amount)}! Hãy đổi sang "${betterAcc.name}" hoặc chọn "3. Không đổi".`
+            : `🚫 "${currentAcc.name}" chỉ còn ${formatVND(currentAcc.balance)}, không đủ để trả ${formatVND(amount)}!`,
+          'error'
+        );
+        return;
+      }
     }
 
     if (amount >= remaining) {
@@ -408,11 +427,30 @@ export const DebtPaymentModal: React.FC<DebtPaymentModalProps> = ({
                 {(() => {
                   const currentAcc = accounts.find((a) => a.id === accountId);
                   const payAmount = parseInt(amountStr.replace(/[^0-9]/g, '') || '0', 10);
-                  if (currentAcc && balanceAction === 'debit' && payAmount > currentAcc.balance) {
+                  const isOutOfMoney = currentAcc ? currentAcc.balance <= 0 : false;
+                  const isInsufficient = currentAcc ? payAmount > 0 && payAmount > currentAcc.balance : false;
+                  if (currentAcc && balanceAction === 'debit' && (isOutOfMoney || isInsufficient)) {
+                    const betterAcc = findBestFundedAccount(accounts, currentAcc.id, payAmount);
                     return (
-                      <p className="text-3xs text-amber-600 mt-1 font-medium leading-tight">
-                        ⚠️ Ví này chỉ có {formatVND(currentAcc.balance)}. Khoản thiếu sẽ tự động cấn trừ từ tài khoản có tiền.
-                      </p>
+                      <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs text-rose-800 font-bold">
+                            🚫 {currentAcc.name} {isOutOfMoney ? 'đã hết tiền (0 ₫)' : `chỉ còn ${formatVND(currentAcc.balance)}`}
+                          </p>
+                          <p className="text-3xs text-rose-700 font-medium">
+                            Không thể trừ vượt số dư ví. Vui lòng đổi sang ví khác hoặc chọn "3. Không đổi".
+                          </p>
+                        </div>
+                        {betterAcc && (
+                          <button
+                            type="button"
+                            onClick={() => setAccountId(betterAcc.id)}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                          >
+                            👉 Đổi sang {betterAcc.name} ({formatVND(betterAcc.balance)})
+                          </button>
+                        )}
+                      </div>
                     );
                   }
                   return null;
