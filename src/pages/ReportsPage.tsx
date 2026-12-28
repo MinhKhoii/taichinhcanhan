@@ -225,15 +225,26 @@ export const ReportsPage: React.FC = () => {
     });
   }, [monthlyComparisonData]);
 
-  // 3b. Simple 3-column Monthly Summary (All months or 12 months of selectedYear)
+  // 3b. Monthly Summary (Tháng • Tổng nhận • Tổng chi • Tổng tài sản cuối tháng)
   const monthlyThreeColSummary = useMemo(() => {
-    const map: Record<string, { month: string; display: string; income: number; expense: number }> = {};
+    const map: Record<
+      string,
+      { month: string; display: string; income: number; expense: number; walletBalance: number; netWorth: number }
+    > = {};
+    const accountIds = new Set(accounts.map((a) => a.id));
 
     if (periodMode === 'year') {
       for (let m = 1; m <= 12; m++) {
         const mm = String(m).padStart(2, '0');
         const key = `${selectedYear}-${mm}`;
-        map[key] = { month: key, display: `Tháng ${mm}/${selectedYear}`, income: 0, expense: 0 };
+        map[key] = {
+          month: key,
+          display: `Tháng ${mm}/${selectedYear}`,
+          income: 0,
+          expense: 0,
+          walletBalance: 0,
+          netWorth: 0,
+        };
       }
     }
 
@@ -243,7 +254,14 @@ export const ReportsPage: React.FC = () => {
       if (periodMode === 'year' && !key.startsWith(selectedYear)) return;
       if (!map[key]) {
         const [y, mm] = key.split('-');
-        map[key] = { month: key, display: `Tháng ${mm}/${y}`, income: 0, expense: 0 };
+        map[key] = {
+          month: key,
+          display: `Tháng ${mm}/${y}`,
+          income: 0,
+          expense: 0,
+          walletBalance: 0,
+          netWorth: 0,
+        };
       }
       if (t.type === 'income') {
         map[key].income += t.amount;
@@ -254,7 +272,54 @@ export const ReportsPage: React.FC = () => {
       }
     });
 
-    const rows = Object.values(map);
+    const rows = Object.values(map).map((row) => {
+      // Tổng số dư các ví tại thời điểm cuối tháng row.month = Số dư ví hiện tại - Biến động ròng sau tháng row.month
+      let netAfterMonth = 0;
+      transactions.forEach((t) => {
+        if (!t.date || t.date.length < 7) return;
+        const txMonth = t.date.slice(0, 7);
+        if (txMonth <= row.month) return;
+
+        if (t.type === 'income' && accountIds.has(t.accountId)) {
+          netAfterMonth += t.amount;
+        } else if (t.type === 'expense' && accountIds.has(t.accountId)) {
+          netAfterMonth -= t.amount;
+        } else if (t.type === 'transfer') {
+          if (accountIds.has(t.accountId)) {
+            netAfterMonth -= t.amount + (t.transferFee || 0);
+          }
+          if (t.toAccountId && accountIds.has(t.toAccountId)) {
+            netAfterMonth += t.amount;
+          }
+        }
+      });
+
+      const walletBalance = Math.round((totalWalletBalances - netAfterMonth) * 100) / 100;
+
+      // Tính sổ nợ còn lại cuối tháng row.month để ra Tài sản ròng thực tế của tháng đó
+      let lendAtMonth = 0;
+      let borrowAtMonth = 0;
+      (debts || []).forEach((d) => {
+        const startMonth = d.startDate && d.startDate.length >= 7 ? d.startDate.slice(0, 7) : '';
+        if (startMonth && startMonth > row.month) return;
+        const paidAfter = (d.payments || [])
+          .filter((p) => p.date && p.date.length >= 7 && p.date.slice(0, 7) > row.month)
+          .reduce((s, p) => s + p.amount, 0);
+        const paidAtMonth = Math.max(0, d.paidAmount - paidAfter);
+        const remainingAtMonth = Math.max(0, d.totalAmount - paidAtMonth);
+        if (d.type === 'lend') lendAtMonth += remainingAtMonth;
+        else borrowAtMonth += remainingAtMonth;
+      });
+
+      const netWorth = Math.round((walletBalance + lendAtMonth - borrowAtMonth) * 100) / 100;
+
+      return {
+        ...row,
+        walletBalance,
+        netWorth,
+      };
+    });
+
     const maxExpense = rows.reduce((max, r) => (r.expense > max ? r.expense : max), 0);
     const topMonth = maxExpense > 0 ? rows.find((r) => r.expense === maxExpense) || null : null;
 
@@ -265,7 +330,7 @@ export const ReportsPage: React.FC = () => {
     );
 
     return { rows: sorted, maxExpense, topMonth };
-  }, [transactions, periodMode, selectedYear, monthlySortBy]);
+  }, [transactions, accounts, debts, totalWalletBalances, periodMode, selectedYear, monthlySortBy]);
 
   // 4. Category Expenses Breakdown (separating Debt & Transfer fees)
   const categoryExpenses = useMemo(() => {
@@ -973,10 +1038,10 @@ export const ReportsPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
               <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
-                Tổng hợp Thu - Chi theo từng tháng
+                Tổng hợp Thu - Chi & Tổng tài sản theo từng tháng
               </h3>
               <p className="text-xs text-slate-400">
-                Gọn 3 cột: Tháng • Tổng nhận • Tổng chi — nhìn nhanh tháng nào tiêu nhiều nhất
+                Tháng • Tổng nhận • Tổng chi tiêu • Tổng tài sản cuối tháng — nhìn nhanh tháng nào tiêu nhiều nhất
               </p>
             </div>
 
@@ -1022,8 +1087,9 @@ export const ReportsPage: React.FC = () => {
                 <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
                   <tr>
                     <th className="py-3 px-3 sm:px-4">Tháng</th>
-                    <th className="py-3 px-3 sm:px-4 text-right">Tổng nhận</th>
-                    <th className="py-3 px-3 sm:px-4 text-right">Tổng chi tiêu</th>
+                    <th className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">Tổng nhận</th>
+                    <th className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">Tổng chi tiêu</th>
+                    <th className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">Tổng tài sản</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1085,6 +1151,16 @@ export const ReportsPage: React.FC = () => {
                               </div>
                             )}
                           </div>
+                        </td>
+                        <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap align-middle">
+                          <span className="font-extrabold text-blue-700 dark:text-blue-400 block">
+                            {formatVND(m.netWorth)}
+                          </span>
+                          {m.netWorth !== m.walletBalance && (
+                            <span className="text-3xs text-slate-400 font-medium block">
+                              Ví: {formatVND(m.walletBalance)}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );
