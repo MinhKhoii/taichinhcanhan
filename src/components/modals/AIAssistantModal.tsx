@@ -349,6 +349,22 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({ isOpen, onCl
       return;
     }
 
+    if (data.type === 'expense' || data.type === 'transfer') {
+      const targetAcc = accounts.find((a) => a.id === data.accountId);
+      if (targetAcc && (targetAcc.balance <= 0 || data.amount > targetAcc.balance)) {
+        if (countdownTimerRef.current) {
+          clearInterval(countdownTimerRef.current);
+          countdownTimerRef.current = null;
+        }
+        setCountdown(null);
+        showToast(
+          `🚫 "${targetAcc.name}" chỉ còn ${formatVND(targetAcc.balance)}, không đủ thanh toán ${formatVND(data.amount)}! Vui lòng đổi sang tài khoản khác.`,
+          'error'
+        );
+        return;
+      }
+    }
+
     if (countdownTimerRef.current) {
       clearInterval(countdownTimerRef.current);
       countdownTimerRef.current = null;

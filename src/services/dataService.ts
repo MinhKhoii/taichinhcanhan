@@ -299,29 +299,13 @@ export class DataService {
       }
     }
 
-    // 1.1 Tự động làm sạch các giao dịch trùng lặp / dư thừa (đổ xăng, Thay dầu xe máy, lương trùng lặp, thưởng trùng)
-    // TUYỆT ĐỐI BẢO TOÀN NGUYÊN VẸN 100% SỐ DƯ TÀI KHOẢN CỦA NGƯỜI DÙNG (KHÔNG TRỪ TIỀN)
+    // 1.1 Chỉ lọc trùng các giao dịch TỰ ĐỘNG (lương tự động trùng trong cùng tháng, sinh lời trùng trong cùng ngày)
+    // Tuyệt đối KHÔNG tự ý xóa bất kỳ giao dịch thủ công nào của người dùng (như "đổ xăng", "thay dầu xe máy", v.v.)
     if (db.transactions && db.transactions.length > 0) {
       const originalTxCount = db.transactions.length;
       const balanceSnapshots = new Map<string, number>();
       for (const acc of db.accounts) {
         balanceSnapshots.set(acc.id, acc.balance);
-      }
-
-      // Xóa giao dịch "đổ xăng" nếu đã có "Tiền xăng"
-      const hasTienXang = db.transactions.some(
-        (t) => t.note?.trim().toLowerCase() === 'tiền xăng' || t.note?.trim().toLowerCase() === 'xăng xe'
-      );
-      if (hasTienXang) {
-        db.transactions = db.transactions.filter((t) => t.note?.trim().toLowerCase() !== 'đổ xăng');
-      }
-
-      // Xóa giao dịch "Thay dầu xe máy" nếu đã có "Thay dầu xe"
-      const hasThayDauXe = db.transactions.some(
-        (t) => t.note?.trim().toLowerCase() === 'thay dầu xe'
-      );
-      if (hasThayDauXe) {
-        db.transactions = db.transactions.filter((t) => t.note?.trim().toLowerCase() !== 'thay dầu xe máy');
       }
 
       // Chỉ lọc trùng các giao dịch lương tự động TRONG CÙNG MỘT THÁNG
@@ -346,11 +330,6 @@ export class DataService {
       if (duplicateSalaryIds.size > 0) {
         db.transactions = db.transactions.filter((t) => !duplicateSalaryIds.has(t.id));
       }
-
-      // Xóa bản ghi thưởng / thu nhập thêm tạm thời
-      db.transactions = db.transactions.filter(
-        (t) => !t.note?.includes('Thu nhập thêm / Thưởng tháng 11')
-      );
 
       // Xóa các giao dịch sinh lời trùng lặp trong cùng một ngày cho cùng một tài khoản (chỉ giữ 1 bản ghi duy nhất)
       const seenYieldDays = new Set<string>();
